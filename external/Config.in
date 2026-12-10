@@ -1,0 +1,2 @@
+# Own packages go here, e.g.:
+# source "$BR2_EXTERNAL_RVCI_PATH/package/pcap-analyzer/Config.in"

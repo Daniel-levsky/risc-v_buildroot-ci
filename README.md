@@ -1,0 +1,103 @@
+# risc-v_buildroot-ci
+
+[![CI](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml)
+
+Сборка Embedded Linux под **RISC-V 64** через **Buildroot**, запуск в **QEMU** и автоматическая
+проверка загрузки на **PyTest + pexpect**. Каждый push собирается и тестируется в **GitHub Actions**
+внутри одного и того же **Docker**-образа, что и локально.
+
+```
+ git push ─► GitHub Actions
+              ├─ build: Docker-образ ─► make build ─► Image, fw_jump.bin, rootfs.ext2
+              │         (кэш dl/ и ccache)
+              └─ test:  make test ─► QEMU riscv64 virt ─► pytest ─► junit.xml, boot.log
+```
+
+## Быстрый старт (3 команды)
+
+Нужны Linux (или WSL2), Docker, git и ~15 ГБ свободного места.
+
+```sh
+git clone --recurse-submodules https://github.com/Daniel-levsky/risc-v_buildroot-ci.git && cd risc-v_buildroot-ci
+make docker-image && make docker-build   # первая сборка ~30–60 мин, дальше быстрее за счёт ccache
+make docker-test                         # загрузка в QEMU и тесты, отчёт в reports/
+```
+
+Интерактивно загрузиться в систему: `make docker-shell`, затем `make run`
+(логин `root` без пароля, выход из QEMU: `Ctrl-A`, затем `X`).
+
+## Что внутри
+
+| Путь | Назначение |
+|---|---|
+| `buildroot/` | Buildroot **2026.02.3** (LTS) как git submodule: версия зафиксирована, сборка воспроизводима |
+| `external/` | Дерево `BR2_EXTERNAL`: свой defconfig, overlay, post-build скрипт, место для своих пакетов. Исходники Buildroot не правятся |
+| `external/configs/rvci_riscv64_virt_defconfig` | Конфигурация на основе `qemu_riscv64_virt_defconfig` |
+| `docker/Dockerfile` | Сборочное и тестовое окружение (Ubuntu 24.04, зависимости Buildroot, QEMU, pytest) |
+| `Makefile` | Единая точка входа: `build`, `test`, `run`, `docker-*`. CI вызывает только его |
+| `scripts/run-qemu.sh` | Команда запуска QEMU (по `board/qemu/riscv64-virt/readme.txt`) |
+| `tests/` | Тесты загрузки на PyTest + pexpect |
+| `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
+
+### Отличия от стандартного `qemu_riscv64_virt_defconfig`
+
+- **Готовый тулчейн Bootlin** (`riscv64-lp64d glibc stable`) вместо сборки GCC: минус 20–30 минут на каждую чистую сборку.
+- **ccache** для ускорения пересборки ядра в CI.
+- **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
+- **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
+
+## Как загружается система
+
+```
+QEMU (-M virt)
+  └─ OpenSBI fw_jump.bin   M-mode: firmware, реализует SBI (таймер, IPI, консоль)
+      └─ Linux Image       S-mode: ядро, драйверы virtio-blk / virtio-net
+          └─ /dev/vda      rootfs.ext2 ─► BusyBox init ─► getty ─► login:
+```
+
+QEMU кладёт OpenSBI как BIOS и ядро по адресу, на который прыгает `fw_jump`.
+OpenSBI настраивает машину, переключается в S-mode и передаёт управление ядру вместе с
+Device Tree, который QEMU генерирует для машины `virt`.
+
+## Тесты
+
+`tests/test_boot.py` запускает QEMU один раз на сессию, ждёт `login:` и проверяет:
+
+| Тест | Что проверяет |
+|---|---|
+| `test_boot_chain` | в логе есть баннер OpenSBI, старт ядра и запуск init |
+| `test_arch` | `uname -m` = `riscv64` |
+| `test_cpu_isa` | ISA в `/proc/cpuinfo` начинается с `rv64imafd` |
+| `test_rootfs_and_metadata` | корень смонтирован с ext-раздела, есть `/etc/rvci-release` из post-build |
+| `test_network_up` | `eth0` получил `10.0.2.15` по DHCP (user-mode сеть QEMU) |
+| `test_ping_gateway` | `ping 10.0.2.2` (шлюз QEMU) без потерь |
+| `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
+
+На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
+сохраняется в `reports/boot.log`, отчёт — в `reports/junit.xml`. В CI они публикуются как артефакты,
+а сводка по тестам выводится на странице запуска.
+
+## CI
+
+- **build**: собирает Docker-образ (слои кэшируются в GitHub Actions cache), восстанавливает
+  кэши `dl/` (исходники) и `ccache`, запускает `make docker-build`, публикует `Image`,
+  `fw_jump.bin/.elf`, `rootfs.ext2`.
+- **test**: скачивает образы из build, запускает `make docker-test`, публикует `junit.xml` и `boot.log`.
+
+Логика сборки живёт в репозитории (Makefile + Docker), CI её только вызывает. Поэтому локальный
+запуск и CI дают одинаковый результат, а перенос на Jenkins или GitLab CI сводится к новой обёртке.
+
+## Изменить конфигурацию
+
+```sh
+make docker-shell
+make menuconfig        # или linux-menuconfig через: make -C buildroot O=$PWD/output linux-menuconfig
+make savedefconfig     # сохраняет изменения обратно в external/configs/
+```
+
+## Планы
+
+- Jenkinsfile (declarative pipeline) и локальный Jenkins в Docker
+- Свой пакет в `BR2_EXTERNAL`: кросс-компиляция C++17 анализатора PCAP и тест внутри образа
+- Фрагменты конфигурации ядра, U-Boot в цепочке загрузки
+- Matrix-сборка riscv64 + aarch64

@@ -1,0 +1,2 @@
+name: RVCI
+desc: RISC-V Buildroot CI external tree (configs, board files, own packages)
