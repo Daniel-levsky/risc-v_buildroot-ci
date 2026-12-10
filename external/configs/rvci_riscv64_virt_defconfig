@@ -1,0 +1,36 @@
+# Based on buildroot/configs/qemu_riscv64_virt_defconfig (Buildroot 2026.02.3).
+# Differences: prebuilt Bootlin toolchain, ccache, our overlay and post-build,
+# no host QEMU build (system qemu-system-riscv64 from the Docker image is used).
+BR2_riscv=y
+
+# Toolchain: prebuilt Bootlin glibc stable (saves ~20-30 min vs building GCC)
+BR2_TOOLCHAIN_EXTERNAL=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_RISCV64_LP64D_GLIBC_STABLE=y
+
+# Build speed
+BR2_CCACHE=y
+
+BR2_GLOBAL_PATCH_DIR="board/qemu/patches"
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+
+# System
+BR2_TARGET_GENERIC_HOSTNAME="rvci"
+BR2_SYSTEM_DHCP="eth0"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_RVCI_PATH)/board/riscv64-virt/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_RVCI_PATH)/board/riscv64-virt/post-build.sh"
+
+# Kernel
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18.7"
+BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG=y
+
+# Root filesystem
+BR2_TARGET_ROOTFS_EXT2=y
+
+# Firmware (M-mode): OpenSBI
+BR2_TARGET_OPENSBI=y
+BR2_TARGET_OPENSBI_CUSTOM_VERSION=y
+BR2_TARGET_OPENSBI_CUSTOM_VERSION_VALUE="1.6"
+BR2_TARGET_OPENSBI_PLAT="generic"

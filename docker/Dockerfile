@@ -1,0 +1,23 @@
+# Build + test environment: Buildroot host dependencies, QEMU, Python test deps.
+# Same image is used locally and in CI, so "works on my machine" == "works in CI".
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# Buildroot mandatory packages (see buildroot/docs/manual "System requirements")
+# plus ccache, QEMU for riscv64 and Python test deps (distro packages: pinned by
+# the base image, no network access to PyPI needed).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        bash bc binutils build-essential bzip2 ca-certificates ccache cpio \
+        diffutils file findutils git gzip libncurses-dev make patch perl \
+        python3 rsync sed tar unzip wget xz-utils \
+        qemu-system-misc python3-pytest python3-pexpect \
+        locales \
+    && sed -i 's/# en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
+# Buildroot refuses to run as root by default; containers run as the caller's uid.
+# git needs to trust the bind-mounted checkout owned by another uid.
+RUN git config --system --add safe.directory '*'
