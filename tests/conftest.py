@@ -15,7 +15,7 @@ CMD_TIMEOUT = int(os.environ.get("RVCI_CMD_TIMEOUT", "30"))
 
 # Per-architecture facts the tests check against.
 ARCHES = {
-    "riscv64": {"uname": "riscv64", "elf_machine": "f3", "images": ("fw_jump.bin", "Image", "rootfs.ext2")},
+    "riscv64": {"uname": "riscv64", "elf_machine": "f3", "images": ("fw_jump.bin", "u-boot.bin", "rootfs.ext2")},
     "aarch64": {"uname": "aarch64", "elf_machine": "b7", "images": ("Image", "rootfs.ext2")},
 }
 

@@ -3,8 +3,10 @@
 #   scripts/run-qemu.sh ARCH IMAGES_DIR [extra QEMU args]     ARCH: riscv64 | aarch64
 # Command lines follow buildroot/board/qemu/<arch>-virt/readme.txt.
 #
-# riscv64: QEMU loads OpenSBI (fw_jump.bin, M-mode firmware) as -bios and the
-#          kernel Image where fw_jump jumps to; OpenSBI hands over to Linux in S-mode.
+# riscv64: QEMU loads OpenSBI (fw_jump.bin, M-mode firmware) as -bios and
+#          U-Boot (u-boot.bin) where fw_jump jumps to. OpenSBI switches to S-mode
+#          and starts U-Boot, which loads /boot/Image from the root filesystem
+#          and boots it with the device tree QEMU generated.
 # aarch64: QEMU boots the kernel Image directly (EL1), no firmware stage.
 # Both: Linux mounts /dev/vda (rootfs.ext2) and starts init.
 #
@@ -17,7 +19,6 @@ IMAGES="${2:?usage: run-qemu.sh ARCH IMAGES_DIR [qemu args]}"
 shift 2
 
 COMMON="-smp 2 -m 512M -nographic \
-    -kernel ${IMAGES}/Image \
     -drive file=${IMAGES}/rootfs.ext2,format=raw,if=none,id=hd0,snapshot=on \
     -device virtio-blk-device,drive=hd0 \
     -netdev user,id=net0 -device virtio-net-device,netdev=net0"
@@ -25,12 +26,13 @@ COMMON="-smp 2 -m 512M -nographic \
 case "${ARCH}" in
 riscv64)
     # shellcheck disable=SC2086
-    exec qemu-system-riscv64 -M virt -bios "${IMAGES}/fw_jump.bin" ${COMMON} \
-        -append "rootwait root=/dev/vda ro console=ttyS0" "$@"
+    # Kernel command line comes from U-Boot (CONFIG_BOOTARGS in uboot.fragment).
+    exec qemu-system-riscv64 -M virt -bios "${IMAGES}/fw_jump.bin" \
+        -kernel "${IMAGES}/u-boot.bin" ${COMMON} "$@"
     ;;
 aarch64)
     # shellcheck disable=SC2086
-    exec qemu-system-aarch64 -M virt -cpu cortex-a53 ${COMMON} \
+    exec qemu-system-aarch64 -M virt -cpu cortex-a53 -kernel "${IMAGES}/Image" ${COMMON} \
         -append "rootwait root=/dev/vda ro console=ttyAMA0" "$@"
     ;;
 *)

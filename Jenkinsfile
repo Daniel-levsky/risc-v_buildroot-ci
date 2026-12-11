@@ -69,7 +69,7 @@ pipeline {
         always {
             junit allowEmptyResults: true, testResults: 'reports/**/*.xml'
             archiveArtifacts allowEmptyArchive: true,
-                artifacts: "reports/**, output/${env.RVCI_ARCH}/images/Image, output/${env.RVCI_ARCH}/images/fw_jump.*, output/${env.RVCI_ARCH}/images/rootfs.ext2"
+                artifacts: "reports/**, output/${env.RVCI_ARCH}/images/Image, output/${env.RVCI_ARCH}/images/fw_jump.*, output/${env.RVCI_ARCH}/images/u-boot.bin, output/${env.RVCI_ARCH}/images/rootfs.ext2"
         }
     }
 }
