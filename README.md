@@ -38,6 +38,9 @@ make docker-test                         # загрузка в QEMU и тест�
 | `scripts/run-qemu.sh` | Команда запуска QEMU (по `board/qemu/riscv64-virt/readme.txt`) |
 | `tests/` | Тесты загрузки на PyTest + pexpect |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
+| `Jenkinsfile` | Тот же процесс как declarative pipeline (Groovy) для Jenkins |
+| `jenkins/` | Локальный Jenkins в Docker: плагины и настройка через Configuration as Code |
+| `.github/workflows/jenkins.yml` | Проверка, что Jenkins-конфигурация реально работает: поднимает Jenkins и прогоняет пайплайн |
 
 ### Отличия от стандартного `qemu_riscv64_virt_defconfig`
 
@@ -87,6 +90,25 @@ Device Tree, который QEMU генерирует для машины `virt`
 Логика сборки живёт в репозитории (Makefile + Docker), CI её только вызывает. Поэтому локальный
 запуск и CI дают одинаковый результат, а перенос на Jenkins или GitLab CI сводится к новой обёртке.
 
+## Jenkins
+
+Тот же процесс в Jenkins: `Jenkinsfile` (declarative pipeline) собирает образ из `docker/Dockerfile`
+и внутри него выполняет `make build` и `make test`, затем публикует JUnit-отчёт и образы.
+
+```sh
+make jenkins-up        # Jenkins на http://localhost:8080, логин admin / admin
+                       # джоб risc-v_buildroot-ci уже создан, нажми "Build Now"
+make jenkins-down
+```
+
+- Jenkins полностью настраивается кодом: плагины в `jenkins/plugins.txt`, пользователь и джоб
+  в `jenkins/casc/jenkins.yaml` (Configuration as Code + Job DSL). Мастер первоначальной настройки отключён.
+- Сборка идёт в соседнем контейнере через Docker сокет хоста. Каталог Jenkins подключён по
+  одинаковому пути на хосте и в контейнере, поэтому пути к workspace совпадают.
+- Кэши `dl/` и ccache лежат в именованном томе `rvci-cache` и переживают перезапуски.
+- Workflow `jenkins.yml` поднимает этот Jenkins в GitHub Actions и запускает пайплайн через REST API
+  (`scripts/jenkins-run-job.sh`): так проверяется, что Jenkins-часть рабочая, а не просто лежит в репозитории.
+
 ## Изменить конфигурацию
 
 ```sh
@@ -97,7 +119,6 @@ make savedefconfig     # сохраняет изменения обратно в
 
 ## Планы
 
-- Jenkinsfile (declarative pipeline) и локальный Jenkins в Docker
 - Свой пакет в `BR2_EXTERNAL`: кросс-компиляция C++17 анализатора PCAP и тест внутри образа
 - Фрагменты конфигурации ядра, U-Boot в цепочке загрузки
 - Matrix-сборка riscv64 + aarch64

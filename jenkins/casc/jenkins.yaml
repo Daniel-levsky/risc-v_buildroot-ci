@@ -1,0 +1,35 @@
+jenkins:
+  systemMessage: "risc-v_buildroot-ci: local Jenkins, configured from jenkins/casc/jenkins.yaml"
+  numExecutors: 1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+
+jobs:
+  - script: |
+      pipelineJob('risc-v_buildroot-ci') {
+        description('Buildroot riscv64 build + QEMU boot tests (Jenkinsfile from the repository)')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                // ${...} is substituted by Configuration as Code from the environment
+                remote { url('${RVCI_REPO_URL:-https://github.com/Daniel-levsky/risc-v_buildroot-ci.git}') }
+                branch('${RVCI_BRANCH:-*/main}')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(false)
+          }
+        }
+      }

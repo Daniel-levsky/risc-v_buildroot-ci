@@ -1,0 +1,25 @@
+# Local Jenkins for this project:  make jenkins-up  ->  http://localhost:8080 (admin/admin)
+#
+# Pipelines start sibling containers on the host Docker daemon (Docker socket is
+# mounted). Jenkins home is bind-mounted at the SAME path on the host and in the
+# container, so workspace paths that Jenkins passes to `docker run -v` are valid
+# on the host too.
+services:
+  jenkins:
+    build: .
+    image: rvci-jenkins:local
+    container_name: rvci-jenkins
+    user: "${RVCI_UID:-1000}:${RVCI_GID:-1000}"
+    group_add:
+      - "${DOCKER_GID:-999}"
+    ports:
+      - "8080:8080"
+    environment:
+      JENKINS_HOME: ${JENKINS_HOME_DIR:?set by make jenkins-up}
+      HOME: ${JENKINS_HOME_DIR}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin}
+      RVCI_REPO_URL: ${RVCI_REPO_URL:-https://github.com/Daniel-levsky/risc-v_buildroot-ci.git}
+      RVCI_BRANCH: ${RVCI_BRANCH:-*/main}
+    volumes:
+      - ${JENKINS_HOME_DIR}:${JENKINS_HOME_DIR}
+      - /var/run/docker.sock:/var/run/docker.sock
