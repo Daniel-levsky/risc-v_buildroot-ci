@@ -37,6 +37,8 @@ BR2_PACKAGE_TCPDUMP=y
 BR2_PACKAGE_LTP_TESTSUITE=y
 # BR2_PACKAGE_LTP_TESTSUITE_OPEN_POSIX is not set
 # BR2_PACKAGE_LTP_TESTSUITE_REALTIME is not set
+# mkfs.ext2/3/4 for LTP filesystem tests
+BR2_PACKAGE_E2FSPROGS=y
 
 # Root filesystem (rootfs.ext2 is an ext4 image here)
 BR2_TARGET_ROOTFS_EXT2=y

@@ -18,7 +18,7 @@ ARCH="${1:?usage: run-qemu.sh ARCH IMAGES_DIR [qemu args]}"
 IMAGES="${2:?usage: run-qemu.sh ARCH IMAGES_DIR [qemu args]}"
 shift 2
 
-COMMON="-smp 2 -m 512M -nographic \
+COMMON="-smp 2 -m 1G -nographic \
     -drive file=${IMAGES}/rootfs.ext2,format=raw,if=none,id=hd0,snapshot=on \
     -device virtio-blk-device,drive=hd0 \
     -netdev user,id=net0 -device virtio-net-device,netdev=net0"
