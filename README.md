@@ -36,7 +36,9 @@ make docker-test                         # загрузка в QEMU и тест�
 | `docker/Dockerfile` | Сборочное и тестовое окружение (Ubuntu 24.04, зависимости Buildroot, QEMU, pytest) |
 | `Makefile` | Единая точка входа: `build`, `test`, `run`, `docker-*`. CI вызывает только его |
 | `scripts/run-qemu.sh` | Команда запуска QEMU (по `board/qemu/riscv64-virt/readme.txt`) |
-| `tests/` | Тесты загрузки на PyTest + pexpect |
+| `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
+| `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
+| `tests/` | Тесты на PyTest + pexpect: загрузка, свой пакет на целевой системе, выключение |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
 | `Jenkinsfile` | Тот же процесс как declarative pipeline (Groovy) для Jenkins |
 | `jenkins/` | Локальный Jenkins в Docker: плагины и настройка через Configuration as Code |
@@ -48,6 +50,7 @@ make docker-test                         # загрузка в QEMU и тест�
 - **ccache** для ускорения пересборки ядра в CI.
 - **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
 - **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
+- **Свой пакет `pcap-analyzer`** и **tcpdump**: анализатор кросс-компилируется под riscv64 и проверяется прямо в образе.
 
 ## Как загружается система
 
@@ -74,6 +77,10 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_rootfs_and_metadata` | корень смонтирован с ext-раздела, есть `/etc/rvci-release` из post-build |
 | `test_network_up` | `eth0` получил `10.0.2.15` по DHCP (user-mode сеть QEMU) |
 | `test_ping_gateway` | `ping 10.0.2.2` (шлюз QEMU) без потерь |
+| `test_binary_is_riscv64` | `pcap-analyzer` установлен, ELF собран под RISC-V (`e_machine = 0xf3`) |
+| `test_sample_capture_statistics` | статистика по `sample.pcap` совпадает с ожидаемой |
+| `test_live_capture_of_ping` | `tcpdump` ловит ICMP от `ping`, анализатор видит 6 пакетов и оба адреса |
+| `test_rejects_non_pcap_file` | на не-pcap файле код выхода 2 и понятная ошибка |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
@@ -82,6 +89,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 
 ## CI
 
+- **unit**: собирает `pcap-analyzer` на хосте с ASan/UBSan и прогоняет unit-тесты (`make unit`).
 - **build**: собирает Docker-образ (слои кэшируются в GitHub Actions cache), восстанавливает
   кэши `dl/` (исходники) и `ccache`, запускает `make docker-build`, публикует `Image`,
   `fw_jump.bin/.elf`, `rootfs.ext2`.
@@ -93,7 +101,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 ## Jenkins
 
 Тот же процесс в Jenkins: `Jenkinsfile` (declarative pipeline) собирает образ из `docker/Dockerfile`
-и внутри него выполняет `make build` и `make test`, затем публикует JUnit-отчёт и образы.
+и внутри него выполняет `make unit`, `make build` и `make test`, затем публикует JUnit-отчёт и образы.
 
 ```sh
 make jenkins-up        # Jenkins на http://localhost:8080, логин admin / admin
@@ -119,6 +127,5 @@ make savedefconfig     # сохраняет изменения обратно в
 
 ## Планы
 
-- Свой пакет в `BR2_EXTERNAL`: кросс-компиляция C++17 анализатора PCAP и тест внутри образа
 - Фрагменты конфигурации ядра, U-Boot в цепочке загрузки
 - Matrix-сборка riscv64 + aarch64
