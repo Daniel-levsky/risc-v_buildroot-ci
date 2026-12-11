@@ -1,0 +1,6 @@
+# Kernel config fragment applied on top of each board's base config
+# (Buildroot merges it with scripts/kconfig/merge_config.sh).
+# Mark our kernels and make the running config inspectable from the target.
+CONFIG_LOCALVERSION="-rvci"
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y

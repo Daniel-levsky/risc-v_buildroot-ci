@@ -9,7 +9,7 @@
 ```
  git push ─► GitHub Actions
               ├─ unit:  make unit ─► unit-тесты своего C++ кода (ASan/UBSan)
-              ├─ build: [riscv64, aarch64] Docker-образ ─► make build ─► Image, rootfs.ext2 (+ OpenSBI)
+              ├─ build: [riscv64, aarch64] Docker-образ ─► make build ─► Image, rootfs.ext2 (+ OpenSBI, U-Boot)
               │         (кэш dl/ и ccache по архитектурам)
               └─ test:  [riscv64, aarch64] make test ─► QEMU virt ─► pytest ─► junit.xml, boot.log
 ```
@@ -56,19 +56,32 @@ make docker-test                         # загрузка в QEMU и тест�
 - **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
 - **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
 - **Свой пакет `pcap-analyzer`** и **tcpdump**: анализатор кросс-компилируется под riscv64 и проверяется прямо в образе.
+- **U-Boot в S-mode** между OpenSBI и ядром: ядро грузится с ext2-раздела, а не подсовывается QEMU через `-kernel`.
+- **Фрагменты конфигурации** вместо полных копий конфигов: `board/common/linux.fragment` для ядра (обе архитектуры)
+  и `board/riscv64-virt/uboot.fragment` для U-Boot. Базовые конфиги остаются upstream, в репозитории только отличия.
 
 ## Как загружается система
 
 ```
 QEMU (-M virt)
-  └─ OpenSBI fw_jump.bin   M-mode: firmware, реализует SBI (таймер, IPI, консоль)
-      └─ Linux Image       S-mode: ядро, драйверы virtio-blk / virtio-net
-          └─ /dev/vda      rootfs.ext2 ─► BusyBox init ─► getty ─► login:
+  └─ OpenSBI fw_jump.bin     M-mode: firmware, реализует SBI (таймер, IPI, консоль)
+      └─ U-Boot u-boot.bin   S-mode: virtio scan, load virtio 0 /boot/Image, booti
+          └─ Linux Image     S-mode: ядро (из rootfs), драйверы virtio-blk / virtio-net
+              └─ /dev/vda    rootfs.ext2 ─► BusyBox init ─► getty ─► login:
 ```
 
-QEMU кладёт OpenSBI как BIOS и ядро по адресу, на который прыгает `fw_jump`.
-OpenSBI настраивает машину, переключается в S-mode и передаёт управление ядру вместе с
-Device Tree, который QEMU генерирует для машины `virt`.
+QEMU кладёт OpenSBI как BIOS, а `u-boot.bin` по адресу, на который прыгает `fw_jump`.
+OpenSBI настраивает машину, переключается в S-mode и передаёт управление U-Boot вместе с
+Device Tree, который QEMU генерирует для машины `virt`. U-Boot (`qemu-riscv64_smode_defconfig`
++ `uboot.fragment`) находит virtio-диск, читает ядро `/boot/Image` прямо с ext2 и запускает его
+командой `booti`, передавая тот же Device Tree. Так ядро обновляется вместе с rootfs, как на
+реальной плате, а не живёт отдельно в командной строке QEMU.
+
+На aarch64 ядро по-прежнему передаётся через `-kernel` (без загрузчика), это сознательно
+оставлено как вторая, более простая схема.
+
+Ядро обеих архитектур собирается с `linux.fragment`: `CONFIG_LOCALVERSION="-rvci"` и
+`CONFIG_IKCONFIG_PROC=y`, так что итоговый конфиг доступен на целевой системе в `/proc/config.gz`.
 
 ## Тесты
 
@@ -76,7 +89,8 @@ Device Tree, который QEMU генерирует для машины `virt`
 
 | Тест | Что проверяет |
 |---|---|
-| `test_boot_chain` | старт ядра и запуск init; для riscv64 ещё баннер OpenSBI |
+| `test_boot_chain` | этапы загрузки в правильном порядке: для riscv64 OpenSBI → U-Boot → загрузка `/boot/Image` → ядро → init |
+| `test_kernel_config_fragment` | фрагмент применился: `uname -r` с суффиксом `-rvci`, нужные опции в `/proc/config.gz` |
 | `test_arch` | `uname -m` = `riscv64` / `aarch64` |
 | `test_cpu_features` | riscv64: ISA начинается с `rv64imafd`; aarch64: ARMv8 с `fp` и `asimd` |
 | `test_rootfs_and_metadata` | корень смонтирован с ext-раздела, в `/etc/rvci-release` из post-build верная архитектура |
@@ -98,7 +112,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 - **unit**: собирает `pcap-analyzer` на хосте с ASan/UBSan и прогоняет unit-тесты (`make unit`).
 - **build** (matrix: riscv64, aarch64): собирает Docker-образ (слои кэшируются в GitHub Actions cache),
   восстанавливает кэши `dl/` и `ccache` своей архитектуры, запускает `make docker-build`, публикует
-  `Image`, `rootfs.ext2` и для riscv64 `fw_jump.bin/.elf`.
+  `Image`, `rootfs.ext2` и для riscv64 `fw_jump.bin/.elf` и `u-boot.bin`.
 - **test** (matrix): скачивает образы своей архитектуры, запускает `make docker-test`, публикует `junit.xml` и `boot.log`.
 
 Сборки архитектур идут параллельно и независимо (`fail-fast: false`): падение одной не прячет результат другой.
@@ -134,7 +148,3 @@ make docker-shell
 make menuconfig        # или linux-menuconfig через: make -C buildroot O=$PWD/output linux-menuconfig
 make savedefconfig     # сохраняет изменения обратно в external/configs/
 ```
-
-## Планы
-
-- Фрагменты конфигурации ядра, U-Boot в цепочке загрузки

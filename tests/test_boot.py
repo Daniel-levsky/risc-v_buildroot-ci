@@ -7,12 +7,30 @@ import re
 
 
 def test_boot_chain(qemu, arch):
-    """riscv64: OpenSBI ran first; then (both arches) Linux started and ran init."""
+    """Every boot stage ran, in order.
+
+    riscv64: OpenSBI (M-mode) -> U-Boot (S-mode) -> Linux -> init
+    aarch64: Linux -> init (QEMU boots the kernel directly)
+    """
     out = qemu.boot_output
+    stages = ["Linux version", "Run /sbin/init"]
     if arch == "riscv64":
-        assert "OpenSBI" in out, "no OpenSBI banner: firmware did not run"
-    assert "Linux version" in out, "kernel did not start"
-    assert "Run /sbin/init" in out, "init was not started"
+        stages = ["OpenSBI", "U-Boot 20", "RVCI: loading /boot/Image", "Starting kernel"] + stages
+    positions = []
+    for marker in stages:
+        pos = out.find(marker)
+        assert pos >= 0, f"boot stage marker {marker!r} not found in console log"
+        positions.append(pos)
+    assert positions == sorted(positions), f"boot stages out of order: {list(zip(stages, positions))}"
+
+
+def test_kernel_config_fragment(console):
+    """The kernel fragment from BR2_EXTERNAL was merged into the running kernel."""
+    out, rc = console.run("uname -r")
+    assert rc == 0 and out.splitlines()[-1].endswith("-rvci"), out
+    out, rc = console.run("zcat /proc/config.gz | grep -E '^CONFIG_(LOCALVERSION|IKCONFIG_PROC)='")
+    assert rc == 0, out
+    assert 'CONFIG_LOCALVERSION="-rvci"' in out and "CONFIG_IKCONFIG_PROC=y" in out, out
 
 
 def test_arch(console, arch_info):
