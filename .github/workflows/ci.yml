@@ -52,9 +52,15 @@ jobs:
           if-no-files-found: warn
 
   build:
-    name: Build (Buildroot riscv64)
+    name: Build (${{ matrix.arch }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [riscv64, aarch64]
+    env:
+      RVCI_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,27 +79,28 @@ jobs:
 
       - name: Cache keys
         id: keys
-        run: |
-          echo "br=$(git rev-parse HEAD:buildroot)" >> "$GITHUB_OUTPUT"
-          echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "br=$(git rev-parse HEAD:buildroot)" >> "$GITHUB_OUTPUT"
 
       # Source tarballs: change only when Buildroot or the defconfig changes.
+      # Falls back to any arch's cache: most sources (kernel, busybox) are shared.
       - name: Cache downloads (dl/)
         uses: actions/cache@v6
         with:
           path: .cache/dl
-          key: dl-${{ steps.keys.outputs.br }}-${{ hashFiles('external/configs/*') }}
-          restore-keys: dl-
+          key: dl-${{ matrix.arch }}-${{ steps.keys.outputs.br }}-${{ hashFiles('external/configs/*') }}
+          restore-keys: |
+            dl-${{ matrix.arch }}-
+            dl-
 
-      # Compiler cache: always restore the latest one, save a new one each run.
+      # Compiler cache per arch: always restore the latest one, save a new one each run.
       - name: Cache ccache
         uses: actions/cache@v6
         with:
           path: .cache/ccache
-          key: ccache-${{ steps.keys.outputs.br }}-${{ github.run_id }}
+          key: ccache-${{ matrix.arch }}-${{ steps.keys.outputs.br }}-${{ github.run_id }}
           restore-keys: |
-            ccache-${{ steps.keys.outputs.br }}-
-            ccache-
+            ccache-${{ matrix.arch }}-${{ steps.keys.outputs.br }}-
+            ccache-${{ matrix.arch }}-
 
       - name: make build (in Docker)
         run: make docker-build
@@ -101,12 +108,11 @@ jobs:
       - name: Upload images
         uses: actions/upload-artifact@v7
         with:
-          name: images-riscv64
+          name: images-${{ matrix.arch }}
           path: |
-            output/images/Image
-            output/images/fw_jump.bin
-            output/images/fw_jump.elf
-            output/images/rootfs.ext2
+            output/${{ matrix.arch }}/images/Image
+            output/${{ matrix.arch }}/images/fw_jump.*
+            output/${{ matrix.arch }}/images/rootfs.ext2
           if-no-files-found: error
           retention-days: 14
 
@@ -114,15 +120,21 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: buildroot-config
-          path: output/.config
+          name: buildroot-config-${{ matrix.arch }}
+          path: output/${{ matrix.arch }}/.config
           if-no-files-found: ignore
 
   test:
-    name: Boot test (QEMU + pytest)
+    name: Boot test (${{ matrix.arch }}, QEMU + pytest)
     needs: [build, unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [riscv64, aarch64]
+    env:
+      RVCI_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
 
@@ -138,20 +150,20 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: images-riscv64
-          path: output/images
+          name: images-${{ matrix.arch }}
+          path: output/${{ matrix.arch }}/images
 
       - name: make test (in Docker)
         run: make docker-test
 
       - name: Test summary
         if: always()
-        run: python3 scripts/junit-summary.py reports/junit.xml "Boot tests (riscv64 in QEMU)" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/junit-summary.py reports/${{ matrix.arch }}/junit.xml "Boot tests (${{ matrix.arch }} in QEMU)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-reports
-          path: reports/
+          name: test-reports-${{ matrix.arch }}
+          path: reports/${{ matrix.arch }}/
           if-no-files-found: warn

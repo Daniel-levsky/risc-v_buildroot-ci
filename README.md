@@ -2,15 +2,16 @@
 
 [![CI](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml)
 
-Сборка Embedded Linux под **RISC-V 64** через **Buildroot**, запуск в **QEMU** и автоматическая
-проверка загрузки на **PyTest + pexpect**. Каждый push собирается и тестируется в **GitHub Actions**
+Сборка Embedded Linux под **RISC-V 64** (и **AArch64** в той же matrix-сборке) через **Buildroot**,
+запуск в **QEMU** и автоматическая проверка загрузки на **PyTest + pexpect**. Каждый push собирается и тестируется в **GitHub Actions**
 внутри одного и того же **Docker**-образа, что и локально.
 
 ```
  git push ─► GitHub Actions
-              ├─ build: Docker-образ ─► make build ─► Image, fw_jump.bin, rootfs.ext2
-              │         (кэш dl/ и ccache)
-              └─ test:  make test ─► QEMU riscv64 virt ─► pytest ─► junit.xml, boot.log
+              ├─ unit:  make unit ─► unit-тесты своего C++ кода (ASan/UBSan)
+              ├─ build: [riscv64, aarch64] Docker-образ ─► make build ─► Image, rootfs.ext2 (+ OpenSBI)
+              │         (кэш dl/ и ccache по архитектурам)
+              └─ test:  [riscv64, aarch64] make test ─► QEMU virt ─► pytest ─► junit.xml, boot.log
 ```
 
 ## Быстрый старт (3 команды)
@@ -20,8 +21,10 @@
 ```sh
 git clone --recurse-submodules https://github.com/Daniel-levsky/risc-v_buildroot-ci.git && cd risc-v_buildroot-ci
 make docker-image && make docker-build   # первая сборка ~30–60 мин, дальше быстрее за счёт ccache
-make docker-test                         # загрузка в QEMU и тесты, отчёт в reports/
+make docker-test                         # загрузка в QEMU и тесты, отчёт в reports/riscv64/
 ```
+
+Другая архитектура: `make docker-build docker-test RVCI_ARCH=aarch64` (образы в `output/aarch64/images`).
 
 Интерактивно загрузиться в систему: `make docker-shell`, затем `make run`
 (логин `root` без пароля, выход из QEMU: `Ctrl-A`, затем `X`).
@@ -33,9 +36,11 @@ make docker-test                         # загрузка в QEMU и тест�
 | `buildroot/` | Buildroot **2026.02.3** (LTS) как git submodule: версия зафиксирована, сборка воспроизводима |
 | `external/` | Дерево `BR2_EXTERNAL`: свой defconfig, overlay, post-build скрипт, место для своих пакетов. Исходники Buildroot не правятся |
 | `external/configs/rvci_riscv64_virt_defconfig` | Конфигурация на основе `qemu_riscv64_virt_defconfig` |
+| `external/configs/rvci_aarch64_virt_defconfig` | То же для AArch64 (`qemu_aarch64_virt_defconfig`, Cortex-A53) |
+| `external/board/common/` | Общие для обеих плат overlay и post-build скрипт |
 | `docker/Dockerfile` | Сборочное и тестовое окружение (Ubuntu 24.04, зависимости Buildroot, QEMU, pytest) |
 | `Makefile` | Единая точка входа: `build`, `test`, `run`, `docker-*`. CI вызывает только его |
-| `scripts/run-qemu.sh` | Команда запуска QEMU (по `board/qemu/riscv64-virt/readme.txt`) |
+| `scripts/run-qemu.sh` | Команда запуска QEMU для каждой архитектуры (по `board/qemu/<arch>-virt/readme.txt`) |
 | `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
 | `tests/` | Тесты на PyTest + pexpect: загрузка, свой пакет на целевой системе, выключение |
@@ -71,29 +76,34 @@ Device Tree, который QEMU генерирует для машины `virt`
 
 | Тест | Что проверяет |
 |---|---|
-| `test_boot_chain` | в логе есть баннер OpenSBI, старт ядра и запуск init |
-| `test_arch` | `uname -m` = `riscv64` |
-| `test_cpu_isa` | ISA в `/proc/cpuinfo` начинается с `rv64imafd` |
-| `test_rootfs_and_metadata` | корень смонтирован с ext-раздела, есть `/etc/rvci-release` из post-build |
+| `test_boot_chain` | старт ядра и запуск init; для riscv64 ещё баннер OpenSBI |
+| `test_arch` | `uname -m` = `riscv64` / `aarch64` |
+| `test_cpu_features` | riscv64: ISA начинается с `rv64imafd`; aarch64: ARMv8 с `fp` и `asimd` |
+| `test_rootfs_and_metadata` | корень смонтирован с ext-раздела, в `/etc/rvci-release` из post-build верная архитектура |
 | `test_network_up` | `eth0` получил `10.0.2.15` по DHCP (user-mode сеть QEMU) |
 | `test_ping_gateway` | `ping 10.0.2.2` (шлюз QEMU) без потерь |
-| `test_binary_is_riscv64` | `pcap-analyzer` установлен, ELF собран под RISC-V (`e_machine = 0xf3`) |
+| `test_binary_is_cross_compiled` | `pcap-analyzer` установлен, ELF собран под целевую архитектуру (`e_machine` 0xf3 RISC-V / 0xb7 AArch64) |
 | `test_sample_capture_statistics` | статистика по `sample.pcap` совпадает с ожидаемой |
 | `test_live_capture_of_ping` | `tcpdump` ловит ICMP от `ping`, анализатор видит 6 пакетов и оба адреса |
 | `test_rejects_non_pcap_file` | на не-pcap файле код выхода 2 и понятная ошибка |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
-сохраняется в `reports/boot.log`, отчёт — в `reports/junit.xml`. В CI они публикуются как артефакты,
+сохраняется в `reports/<arch>/boot.log`, отчёт — в `reports/<arch>/junit.xml`. Архитектура задаётся
+опцией `pytest --arch` (Makefile передаёт `RVCI_ARCH`). В CI они публикуются как артефакты,
 а сводка по тестам выводится на странице запуска.
 
 ## CI
 
 - **unit**: собирает `pcap-analyzer` на хосте с ASan/UBSan и прогоняет unit-тесты (`make unit`).
-- **build**: собирает Docker-образ (слои кэшируются в GitHub Actions cache), восстанавливает
-  кэши `dl/` (исходники) и `ccache`, запускает `make docker-build`, публикует `Image`,
-  `fw_jump.bin/.elf`, `rootfs.ext2`.
-- **test**: скачивает образы из build, запускает `make docker-test`, публикует `junit.xml` и `boot.log`.
+- **build** (matrix: riscv64, aarch64): собирает Docker-образ (слои кэшируются в GitHub Actions cache),
+  восстанавливает кэши `dl/` и `ccache` своей архитектуры, запускает `make docker-build`, публикует
+  `Image`, `rootfs.ext2` и для riscv64 `fw_jump.bin/.elf`.
+- **test** (matrix): скачивает образы своей архитектуры, запускает `make docker-test`, публикует `junit.xml` и `boot.log`.
+
+Сборки архитектур идут параллельно и независимо (`fail-fast: false`): падение одной не прячет результат другой.
+Переменная называется `RVCI_ARCH`, а не `ARCH`, потому что `ARCH=` из командной строки make
+передался бы в Buildroot и сборку ядра и сломал бы их собственное значение.
 
 Логика сборки живёт в репозитории (Makefile + Docker), CI её только вызывает. Поэтому локальный
 запуск и CI дают одинаковый результат, а перенос на Jenkins или GitLab CI сводится к новой обёртке.
@@ -101,7 +111,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 ## Jenkins
 
 Тот же процесс в Jenkins: `Jenkinsfile` (declarative pipeline) собирает образ из `docker/Dockerfile`
-и внутри него выполняет `make unit`, `make build` и `make test`, затем публикует JUnit-отчёт и образы.
+и внутри него выполняет `make unit`, `make build` и `make test`; архитектура выбирается параметром `RVCI_ARCH`, затем публикует JUnit-отчёт и образы.
 
 ```sh
 make jenkins-up        # Jenkins на http://localhost:8080, логин admin / admin
@@ -128,4 +138,3 @@ make savedefconfig     # сохраняет изменения обратно в
 ## Планы
 
 - Фрагменты конфигурации ядра, U-Boot в цепочке загрузки
-- Matrix-сборка riscv64 + aarch64

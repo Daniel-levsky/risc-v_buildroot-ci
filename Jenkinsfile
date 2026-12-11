@@ -18,13 +18,18 @@ pipeline {
     }
 
     parameters {
+        choice(name: 'RVCI_ARCH', choices: ['riscv64', 'aarch64'],
+               description: 'Target architecture (QEMU virt machine)')
         booleanParam(name: 'CLEAN', defaultValue: false,
                      description: 'Remove output/ before building (full rebuild, caches are kept)')
     }
 
     environment {
         BR2_DL_DIR     = '/cache/dl'
-        BR2_CCACHE_DIR = '/cache/ccache'
+        BR2_CCACHE_DIR = "/cache/ccache-${params.RVCI_ARCH ?: 'riscv64'}"
+        // Read by the Makefile; the default covers the very first run of a new
+        // job, before Jenkins knows the parameters.
+        RVCI_ARCH      = "${params.RVCI_ARCH ?: 'riscv64'}"
     }
 
     stages {
@@ -62,9 +67,9 @@ pipeline {
 
     post {
         always {
-            junit allowEmptyResults: true, testResults: 'reports/*.xml'
+            junit allowEmptyResults: true, testResults: 'reports/**/*.xml'
             archiveArtifacts allowEmptyArchive: true,
-                artifacts: 'reports/**, output/images/Image, output/images/fw_jump.bin, output/images/fw_jump.elf, output/images/rootfs.ext2'
+                artifacts: "reports/**, output/${env.RVCI_ARCH}/images/Image, output/${env.RVCI_ARCH}/images/fw_jump.*, output/${env.RVCI_ARCH}/images/rootfs.ext2"
         }
     }
 }
