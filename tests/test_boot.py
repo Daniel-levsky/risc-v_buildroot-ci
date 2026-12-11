@@ -6,16 +6,14 @@ alphabetical order: test_boot -> test_pcap_analyzer -> test_shutdown (poweroff).
 import re
 
 
-def test_boot_chain(qemu, arch):
+def test_boot_chain(qemu, arch_info):
     """Every boot stage ran, in order.
 
     riscv64: OpenSBI (M-mode) -> U-Boot (S-mode) -> Linux -> init
     aarch64: Linux -> init (QEMU boots the kernel directly)
     """
     out = qemu.boot_output
-    stages = ["Linux version", "Run /sbin/init"]
-    if arch == "riscv64":
-        stages = ["OpenSBI", "U-Boot 20", "RVCI: loading /boot/Image", "Starting kernel"] + stages
+    stages = arch_info["stages"]
     positions = []
     for marker in stages:
         pos = out.find(marker)

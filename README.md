@@ -40,6 +40,7 @@ make docker-test                         # загрузка в QEMU и тест�
 | `external/board/common/` | Общие для обеих плат overlay и post-build скрипт |
 | `docker/Dockerfile` | Сборочное и тестовое окружение (Ubuntu 24.04, зависимости Buildroot, QEMU, pytest) |
 | `Makefile` | Единая точка входа: `build`, `test`, `run`, `docker-*`. CI вызывает только его |
+| `scripts/build-metrics.py`, `scripts/metrics-report.py` | Метрики сборки и загрузки и сравнение с `main` |
 | `scripts/run-qemu.sh` | Команда запуска QEMU для каждой архитектуры (по `board/qemu/<arch>-virt/readme.txt`) |
 | `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
@@ -164,6 +165,7 @@ Device Tree, который QEMU генерирует для машины `virt`
   восстанавливает кэши `dl/` и `ccache` своей архитектуры, запускает `make docker-build`, публикует
   `Image`, `rootfs.ext2` и для riscv64 `fw_jump.bin/.elf` и `u-boot.bin`.
 - **test** (matrix): скачивает образы своей архитектуры, запускает `make docker-test`, публикует `junit.xml` и `boot.log`.
+- **metrics**: сводит метрики сборки и загрузки и сравнивает их с последним зелёным прогоном main (см. ниже).
 
 Сборки архитектур идут параллельно и независимо (`fail-fast: false`): падение одной не прячет результат другой.
 Переменная называется `RVCI_ARCH`, а не `ARCH`, потому что `ARCH=` из командной строки make
@@ -171,6 +173,29 @@ Device Tree, который QEMU генерирует для машины `virt`
 
 Логика сборки живёт в репозитории (Makefile + Docker), CI её только вызывает. Поэтому локальный
 запуск и CI дают одинаковый результат, а перенос на Jenkins или GitLab CI сводится к новой обёртке.
+
+## Метрики
+
+Каждый прогон CI собирает метрики и сравнивает их с последним зелёным прогоном `main`.
+Таблица выводится на странице запуска, рост сверх порога становится предупреждением (`::warning::`).
+
+| Метрика | Откуда | Порог |
+|---|---|---|
+| Время сборки и топ пакетов по времени | `build/build-time.log`, который пишет сам Buildroot | без порога: зависит от попаданий в кэш |
+| Размер содержимого rootfs и топ пакетов по размеру | `make graph-size` (Buildroot) | +5% |
+| Размер ядра `Image` | `images/` | +5% |
+| Время от старта QEMU до `login:` и время каждого этапа (OpenSBI, U-Boot, ядро, init) | `tests/conftest.py` засекает маркеры этапов в консоли | +25% |
+| Число пройденных тестов | `junit.xml` | падение тестов и так валит CI |
+
+- `make metrics` (после `make build`): `graph-build` и `graph-size` Buildroot строят PNG-графики в
+  `output/<arch>/graphs/`, `scripts/build-metrics.py` пишет `reports/<arch>/build-metrics.json`.
+- Тесты пишут `reports/<arch>/boot-metrics.json`.
+- Джоб `metrics` берёт артефакт `metrics` последнего зелёного прогона `main` как базу
+  (`gh run download`), сравнивает (`scripts/metrics-report.py`) и публикует новый артефакт `metrics`,
+  который станет базой для следующих прогонов. Отдельный сервер (Grafana и т. п.) не нужен.
+
+Предупреждения не валят сборку: время под TCG шумит, а рост образа бывает ожидаемым (новый пакет).
+Их задача — чтобы такое изменение было замечено в PR, а не через месяц.
 
 ## Jenkins
 
