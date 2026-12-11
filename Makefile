@@ -74,8 +74,12 @@ run:
 	scripts/run-qemu.sh $(RVCI_ARCH) $(IMAGES)
 
 # ---- Docker wrappers: same targets, reproducible environment ----
+# The container runs as the calling user (files in the checkout stay theirs).
+# Host passwd/group give that uid a name and home: ssh and ssh-keygen in the
+# SSH tests refuse to run for a uid that has no passwd entry.
 DOCKER_RUN = docker run --rm $(DOCKER_TTY) \
 	-u $(shell id -u):$(shell id -g) \
+	-v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
 	-v $(CURDIR):$(CURDIR) -w $(CURDIR) \
 	-e GITHUB_RUN_ID $(DOCKER_IMG)
 DOCKER_TTY ?= -it
