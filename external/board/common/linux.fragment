@@ -4,3 +4,5 @@
 CONFIG_LOCALVERSION="-rvci"
 CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
+# LTP filesystem tests (.needs_device / .all_filesystems) format a loop device
+CONFIG_BLK_DEV_LOOP=y

@@ -1,0 +1,2 @@
+# LTP tests expected to fail on this setup, format: <name> <reason>.
+# They are reported as xfail instead of failing the run; each needs a reason.
