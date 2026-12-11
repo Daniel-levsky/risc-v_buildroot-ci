@@ -21,6 +21,7 @@ import uuid
 import pytest
 
 SSH_OPTS = [
+    "-F", "/dev/null",                 # ignore any user/system ssh_config
     "-o", "StrictHostKeyChecking=no",  # host key is regenerated on every boot (snapshot=on)
     "-o", "UserKnownHostsFile=/dev/null",
     "-o", "LogLevel=ERROR",
@@ -36,19 +37,22 @@ class SSH:
     def __init__(self, port: int, key):
         self.port = port
         self.key = str(key)
+        # A HOME that exists and is ours: in the build container HOME may point
+        # to a directory that is not there, and ssh would complain on stderr.
+        self.env = {**os.environ, "HOME": str(key.parent)}
 
     def run(self, cmd: str, *extra: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["ssh", *SSH_OPTS, "-i", self.key, "-p", str(self.port), *extra,
              "root@127.0.0.1", cmd],
-            capture_output=True, text=True, timeout=SSH_TIMEOUT,
+            capture_output=True, text=True, timeout=SSH_TIMEOUT, env=self.env,
         )
 
     def scp(self, src: str, dst: str) -> subprocess.CompletedProcess:
         # -O: classic SCP protocol. OpenSSH 9 defaults to SFTP, which dropbear lacks.
         return subprocess.run(
             ["scp", "-O", *SSH_OPTS, "-i", self.key, "-P", str(self.port), src, dst],
-            capture_output=True, text=True, timeout=SSH_TIMEOUT,
+            capture_output=True, text=True, timeout=SSH_TIMEOUT, env=self.env,
         )
 
 
