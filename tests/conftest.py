@@ -30,7 +30,7 @@ class Console:
         self.child.sendline(f"{cmd}; echo {marker}$?")
         # The echo of our own command also contains the marker text, so match
         # the marker followed by digits at the start of a line.
-        self.child.expect(rf"\n{marker}(\d+)\r?\n", timeout=timeout)
+        self.child.expect(rf"\n{marker}(\d+)\r*\n", timeout=timeout)
         rc = int(self.child.match.group(1))
         out = self.child.before
         self.child.expect_exact(PROMPT, timeout=timeout)
