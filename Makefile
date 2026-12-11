@@ -17,13 +17,14 @@ REPORTS     := $(CURDIR)/reports
 
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 
-.PHONY: help config build menuconfig savedefconfig test run \
-        docker-image docker-build docker-test docker-shell ci clean distclean \
+.PHONY: help config build menuconfig savedefconfig test unit run \
+        docker-image docker-build docker-test docker-unit docker-shell ci clean distclean \
         jenkins-up jenkins-down jenkins-logs
 
 help:
 	@echo "make build          - configure ($(DEFCONFIG)) and build images into $(IMAGES)"
 	@echo "make test           - boot images in QEMU and run pytest (JUnit -> reports/)"
+	@echo "make unit           - host unit tests of apps/pcap-analyzer (ASan/UBSan)"
 	@echo "make run            - boot images interactively (exit: Ctrl-A X)"
 	@echo "make menuconfig     - Buildroot menuconfig; then 'make savedefconfig'"
 	@echo "make docker-image   - build the builder Docker image"
@@ -54,6 +55,16 @@ test:
 	python3 -m pytest tests --images-dir=$(IMAGES) --log-dir=$(REPORTS) \
 		--junitxml=$(REPORTS)/junit.xml
 
+# Host build of our own C++ code with sanitizers: catches out-of-bounds reads
+# in the packet decoder long before the code runs on the target.
+UNIT_BUILD := $(CURDIR)/build/pcap-analyzer
+unit:
+	@mkdir -p $(REPORTS)
+	cmake -S apps/pcap-analyzer -B $(UNIT_BUILD) -DCMAKE_BUILD_TYPE=Debug \
+		-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+	cmake --build $(UNIT_BUILD) -j$(JOBS)
+	ctest --test-dir $(UNIT_BUILD) --output-on-failure --output-junit $(REPORTS)/unit-junit.xml
+
 run:
 	scripts/run-qemu.sh $(IMAGES)
 
@@ -73,10 +84,13 @@ docker-build:
 docker-test:
 	$(DOCKER_RUN) make test
 
+docker-unit:
+	$(DOCKER_RUN) make unit
+
 docker-shell:
 	$(DOCKER_RUN) bash
 
-ci: build test
+ci: unit build test
 
 # ---- Local Jenkins (stage 5) ----
 JENKINS_HOME_DIR ?= $(HOME)/.rvci-jenkins
@@ -96,7 +110,7 @@ jenkins-logs:
 	$(COMPOSE) logs -f
 
 clean:
-	rm -rf $(O) $(REPORTS)
+	rm -rf $(O) $(REPORTS) $(UNIT_BUILD)
 
 distclean: clean
 	rm -rf $(CURDIR)/.cache

@@ -19,6 +19,38 @@ env:
   DOCKER_TTY: ""
 
 jobs:
+  unit:
+    name: Unit tests (pcap-analyzer, ASan/UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build builder image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          tags: ${{ env.DOCKER_IMG }}
+          load: true
+          cache-from: type=gha,scope=builder
+
+      - name: make unit (in Docker)
+        run: make docker-unit
+
+      - name: Test summary
+        if: always()
+        run: python3 scripts/junit-summary.py reports/unit-junit.xml "Unit tests" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: reports/unit-junit.xml
+          if-no-files-found: warn
+
   build:
     name: Build (Buildroot riscv64)
     runs-on: ubuntu-24.04
@@ -88,7 +120,7 @@ jobs:
 
   test:
     name: Boot test (QEMU + pytest)
-    needs: build
+    needs: [build, unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -114,7 +146,7 @@ jobs:
 
       - name: Test summary
         if: always()
-        run: python3 scripts/junit-summary.py reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/junit-summary.py reports/junit.xml "Boot tests (riscv64 in QEMU)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test reports
         if: always()

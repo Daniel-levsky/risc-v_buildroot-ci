@@ -36,6 +36,12 @@ pipeline {
             }
         }
 
+        stage('Unit tests') {
+            steps {
+                sh 'make unit'
+            }
+        }
+
         stage('Build') {
             steps {
                 script {
@@ -56,7 +62,7 @@ pipeline {
 
     post {
         always {
-            junit allowEmptyResults: true, testResults: 'reports/junit.xml'
+            junit allowEmptyResults: true, testResults: 'reports/*.xml'
             archiveArtifacts allowEmptyArchive: true,
                 artifacts: 'reports/**, output/images/Image, output/images/fw_jump.bin, output/images/fw_jump.elf, output/images/rootfs.ext2'
         }

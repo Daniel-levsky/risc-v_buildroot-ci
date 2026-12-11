@@ -1,0 +1,26 @@
+config BR2_PACKAGE_PCAP_ANALYZER
+	bool "pcap-analyzer"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_7 # C++17
+	help
+	  Traffic statistics for classic .pcap files: protocols,
+	  flows, top talkers and services. C++17, no external
+	  libraries. Understands Ethernet (with VLAN), Linux SLL,
+	  raw IP and IEEE 802.11 / radiotap captures.
+
+	  Source: apps/pcap-analyzer in this repository.
+
+if BR2_PACKAGE_PCAP_ANALYZER
+
+config BR2_PACKAGE_PCAP_ANALYZER_SAMPLE
+	bool "install sample capture"
+	default y
+	help
+	  Install a small known capture to
+	  /usr/share/pcap-analyzer/sample.pcap, used by the
+	  on-target tests.
+
+endif
+
+comment "pcap-analyzer needs a toolchain w/ C++, gcc >= 7"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_GCC_AT_LEAST_7

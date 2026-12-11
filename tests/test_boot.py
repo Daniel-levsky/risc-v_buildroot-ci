@@ -1,10 +1,9 @@
 """Boot and smoke tests for the riscv64 Buildroot image running in QEMU.
 
-Tests run in file order and share one QEMU instance; poweroff is last.
+Tests share one QEMU instance (session fixture). pytest runs files in
+alphabetical order: test_boot -> test_pcap_analyzer -> test_shutdown (poweroff).
 """
 import re
-
-import pexpect
 
 
 def test_boot_chain(qemu):
@@ -50,11 +49,3 @@ def test_ping_gateway(console):
     out, rc = console.run("ping -c 3 -W 5 10.0.2.2", timeout=30)
     assert rc == 0, out
     assert "0% packet loss" in out, out
-
-
-def test_poweroff(qemu, console):
-    qemu.sendline("poweroff")
-    qemu.expect("reboot: Power down", timeout=60)
-    qemu.expect(pexpect.EOF, timeout=30)
-    qemu.wait()
-    assert qemu.exitstatus == 0, f"QEMU exit status {qemu.exitstatus}"

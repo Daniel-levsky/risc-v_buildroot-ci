@@ -1,0 +1,10 @@
+{
+  "packets": 12,
+  "duration_s": 11.0,
+  "flows": 5,
+  "malformed": 0,
+  "vlan_tagged": 1,
+  "network": {"arp": 2, "ipv4": 9, "ipv6": 1},
+  "transport": {"icmp": 2, "tcp": 4, "udp": 4},
+  "top_port": "tcp/80"
+}
