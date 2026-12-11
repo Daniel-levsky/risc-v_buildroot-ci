@@ -40,7 +40,7 @@ BR2_PACKAGE_LTP_TESTSUITE=y
 
 # Root filesystem (rootfs.ext2 is an ext4 image here)
 BR2_TARGET_ROOTFS_EXT2=y
-# Room for LTP (~200 MB of test binaries)
-BR2_TARGET_ROOTFS_EXT2_SIZE="512M"
+# Room for LTP: ~500 MB installed, 512M was too small on riscv64
+BR2_TARGET_ROOTFS_EXT2_SIZE="1G"
 BR2_TARGET_ROOTFS_EXT2_4=y
 # BR2_TARGET_ROOTFS_TAR is not set
