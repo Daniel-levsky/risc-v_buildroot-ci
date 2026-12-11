@@ -15,7 +15,6 @@ pipeline {
         timeout(time: 2, unit: 'HOURS')
         buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '3'))
         disableConcurrentBuilds()
-        skipDefaultCheckout()
     }
 
     parameters {
@@ -29,9 +28,10 @@ pipeline {
     }
 
     stages {
-        stage('Checkout') {
+        // The repository itself is checked out by Jenkins before the agent starts
+        // (needed to build docker/Dockerfile); here we only fetch Buildroot.
+        stage('Submodules') {
             steps {
-                checkout scm
                 sh 'git submodule update --init --depth 1'
             }
         }
