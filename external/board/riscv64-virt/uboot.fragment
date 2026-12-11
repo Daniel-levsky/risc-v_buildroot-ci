@@ -6,3 +6,5 @@ CONFIG_USE_BOOTARGS=y
 CONFIG_BOOTARGS="rootwait root=/dev/vda ro console=ttyS0"
 CONFIG_USE_BOOTCOMMAND=y
 CONFIG_BOOTCOMMAND="virtio scan; echo RVCI: loading /boot/Image from virtio 0; load virtio 0 0x84000000 /boot/Image && booti 0x84000000 - ${fdtcontroladdr}"
+# Инструмент для UEFI capsule не нужен и требует host-gnutls
+# CONFIG_TOOLS_MKEFICAPSULE is not set
