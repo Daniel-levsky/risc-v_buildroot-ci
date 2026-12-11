@@ -6,7 +6,8 @@ pipeline {
         dockerfile {
             dir 'docker'
             // Persistent caches outside the workspace survive between builds.
-            args '-v rvci-cache:/cache'
+            // Host passwd/group: ssh in the SSH tests needs a passwd entry for the build uid.
+            args '-v rvci-cache:/cache -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro'
         }
     }
 

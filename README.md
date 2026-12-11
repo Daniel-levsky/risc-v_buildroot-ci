@@ -43,7 +43,7 @@ make docker-test                         # загрузка в QEMU и тест�
 | `scripts/run-qemu.sh` | Команда запуска QEMU для каждой архитектуры (по `board/qemu/<arch>-virt/readme.txt`) |
 | `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
-| `tests/` | Тесты на PyTest + pexpect: загрузка, LTP, свой пакет на целевой системе, выключение |
+| `tests/` | Тесты на PyTest + pexpect: загрузка, LTP, свой пакет на целевой системе, SSH, выключение |
 | `tests/ltp/` | Список тестов LTP для прогона и список известных падений с причинами |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
 | `Jenkinsfile` | Тот же процесс как declarative pipeline (Groovy) для Jenkins |
@@ -57,6 +57,7 @@ make docker-test                         # загрузка в QEMU и тест�
 - **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
 - **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
 - **Свой пакет `pcap-analyzer`** и **tcpdump**: анализатор кросс-компилируется под riscv64 и проверяется прямо в образе.
+- **SSH-сервер dropbear**, вход только по ключу (`rootfs-overlay/etc/default/dropbear`).
 - **LTP (Linux Test Project)** без Open POSIX и realtime-наборов: только то, что реально запускается в CI.
 - **U-Boot в S-mode** между OpenSBI и ядром: ядро грузится с ext2-раздела, а не подсовывается QEMU через `-kernel`.
 - **Фрагменты конфигурации** вместо полных копий конфигов: `board/common/linux.fragment` для ядра (обе архитектуры)
@@ -103,6 +104,11 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_live_capture_of_ping` | `tcpdump` ловит ICMP от `ping`, анализатор видит 6 пакетов и оба адреса |
 | `test_rejects_non_pcap_file` | на не-pcap файле код выхода 2 и понятная ошибка |
 | `test_ltp[<имя>]` | тесты LTP из `tests/ltp/syscalls-smoke`, каждый отдельным тестом (см. ниже) |
+| `test_ssh_key_login` | вход по SSH с одноразовым ключом, команда выполняется на госте |
+| `test_ssh_and_console_reach_the_same_system` | файл, записанный по SSH, виден из последовательной консоли |
+| `test_ssh_exit_status_and_streams` | код выхода, stdout и stderr приходят раздельно и без искажений |
+| `test_scp_round_trip` | 256 КБ случайных данных туда и обратно через `scp`, sha256 совпадает |
+| `test_password_login_is_refused` | вход по паролю запрещён |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
@@ -135,6 +141,21 @@ Device Tree, который QEMU генерирует для машины `virt`
 Тесты файловых систем (`chdir01`, `fsync01`, `rename01` и др.) создают образ диска ~300 МБ в `/tmp`
 (tmpfs), подключают его как loop-устройство и форматируют `mkfs.ext2/3/4`. Поэтому у гостя 1 ГБ RAM,
 в ядре включён `CONFIG_BLK_DEV_LOOP` (через `linux.fragment`), а в образе есть `e2fsprogs`.
+
+## SSH
+
+В образе стоит dropbear с запретом входа по паролю (`-s -g`). QEMU в user-mode сети пробрасывает
+порт хоста `127.0.0.1:$RVCI_SSH_PORT` на 22 порт гостя. Тесты берут свободный порт, генерируют
+новую пару ключей ed25519, кладут публичный ключ в `/root/.ssh/authorized_keys` через
+последовательную консоль и дальше работают по SSH. Приватный ключ живёт только во временном
+каталоге pytest, в репозитории и образе ключей нет.
+
+Консоль и SSH проверяются оба, потому что это два разных пути: консоль нужна, когда система
+не загрузилась или упала сеть, SSH — для всего остального (деплой, сбор логов, удалённый запуск).
+
+Вручную: `RVCI_SSH_PORT=2222 make run`, затем в консоли гостя добавить свой ключ и
+`ssh -p 2222 root@127.0.0.1`. `scp` нужен с флагом `-O`: OpenSSH 9 по умолчанию ходит по SFTP,
+а у dropbear есть только классический протокол SCP.
 
 ## CI
 
