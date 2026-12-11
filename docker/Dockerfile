@@ -9,7 +9,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # the base image, no network access to PyPI needed).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash bc binutils build-essential bzip2 ca-certificates ccache cpio \
-        diffutils file findutils git gzip libncurses-dev make patch perl \
+        cmake diffutils file findutils git gzip libncurses-dev make patch perl \
         python3 rsync sed tar unzip wget xz-utils \
         qemu-system-misc python3-pytest python3-pexpect \
         locales \
