@@ -1,6 +1,7 @@
 """Fixtures: boot the image in QEMU once per session and log in over the serial console."""
 import os
 import re
+import socket
 from pathlib import Path
 
 import pexpect
@@ -18,6 +19,17 @@ ARCHES = {
     "riscv64": {"uname": "riscv64", "elf_machine": "f3", "images": ("fw_jump.bin", "u-boot.bin", "rootfs.ext2")},
     "aarch64": {"uname": "aarch64", "elf_machine": "b7", "images": ("Image", "rootfs.ext2")},
 }
+
+
+def pytest_collection_modifyitems(items):
+    """test_shutdown powers the guest off, so it always runs last."""
+    items.sort(key=lambda item: item.module.__name__ == "test_shutdown")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def pytest_addoption(parser):
@@ -75,14 +87,18 @@ def qemu(pytestconfig, arch, images_dir):
     log_dir.mkdir(parents=True, exist_ok=True)
     logfile = open(log_dir / "boot.log", "w", encoding="utf-8", errors="replace")
 
+    # QEMU forwards this host port to the guest's sshd (tests/test_ssh.py).
+    ssh_port = free_port()
     child = pexpect.spawn(
         str(ROOT / "scripts" / "run-qemu.sh"),
         [arch, str(images_dir)],
+        env={**os.environ, "RVCI_SSH_PORT": str(ssh_port)},
         encoding="utf-8",
         codec_errors="replace",
         timeout=BOOT_TIMEOUT,
     )
     child.logfile_read = logfile
+    child.ssh_port = ssh_port
     child.boot_output = ""
     try:
         child.expect("login:", timeout=BOOT_TIMEOUT)

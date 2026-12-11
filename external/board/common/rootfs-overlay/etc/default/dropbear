@@ -1,0 +1,3 @@
+# Read by /etc/init.d/S50dropbear.
+# -s: no password logins at all, -g: none for root either. Key authentication only.
+DROPBEAR_ARGS="-s -g"

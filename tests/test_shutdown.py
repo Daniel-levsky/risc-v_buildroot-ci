@@ -1,4 +1,4 @@
-"""Last test file (alphabetical order): shut the system down cleanly."""
+"""Shut the system down cleanly. Always runs last (see conftest.py)."""
 import pexpect
 
 

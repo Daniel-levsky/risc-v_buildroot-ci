@@ -13,15 +13,22 @@
 # The disk is attached explicitly as virtio-blk: older QEMU (8.2 in Ubuntu 24.04)
 # does not map a bare -drive to virtio on riscv virt, and the kernel would wait
 # for /dev/vda forever. snapshot=on keeps rootfs.ext2 unchanged between runs.
+#
+# RVCI_SSH_PORT=<port>: forward 127.0.0.1:<port> on the host to the guest's sshd.
 set -eu
 ARCH="${1:?usage: run-qemu.sh ARCH IMAGES_DIR [qemu args]}"
 IMAGES="${2:?usage: run-qemu.sh ARCH IMAGES_DIR [qemu args]}"
 shift 2
 
+HOSTFWD=""
+if [ -n "${RVCI_SSH_PORT:-}" ]; then
+    HOSTFWD=",hostfwd=tcp:127.0.0.1:${RVCI_SSH_PORT}-:22"
+fi
+
 COMMON="-smp 2 -m 1G -nographic \
     -drive file=${IMAGES}/rootfs.ext2,format=raw,if=none,id=hd0,snapshot=on \
     -device virtio-blk-device,drive=hd0 \
-    -netdev user,id=net0 -device virtio-net-device,netdev=net0"
+    -netdev user,id=net0${HOSTFWD} -device virtio-net-device,netdev=net0"
 
 case "${ARCH}" in
 riscv64)
