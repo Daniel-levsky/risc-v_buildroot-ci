@@ -21,3 +21,7 @@ ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 # Buildroot refuses to run as root by default; containers run as the caller's uid.
 # git needs to trust the bind-mounted checkout owned by another uid.
 RUN git config --system --add safe.directory '*'
+
+# Shared cache mount point for CI (Jenkins mounts a named volume here).
+# World-writable so the volume is writable for any build uid.
+RUN mkdir -p /cache && chmod 1777 /cache
