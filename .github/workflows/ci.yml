@@ -112,6 +112,7 @@ jobs:
           path: |
             output/${{ matrix.arch }}/images/Image
             output/${{ matrix.arch }}/images/fw_jump.*
+            output/${{ matrix.arch }}/images/u-boot.bin
             output/${{ matrix.arch }}/images/rootfs.ext2
           if-no-files-found: error
           retention-days: 14

@@ -1,0 +1,8 @@
+# U-Boot runs in S-mode after OpenSBI (qemu-riscv64_smode_defconfig) and loads
+# the kernel from the root filesystem, like a bootloader on a real board would.
+# The device tree is the one QEMU generated and OpenSBI passed on (fdtcontroladdr).
+CONFIG_BOOTDELAY=1
+CONFIG_USE_BOOTARGS=y
+CONFIG_BOOTARGS="rootwait root=/dev/vda ro console=ttyS0"
+CONFIG_USE_BOOTCOMMAND=y
+CONFIG_BOOTCOMMAND="virtio scan; echo RVCI: loading /boot/Image from virtio 0; load virtio 0 0x84000000 /boot/Image && booti 0x84000000 - ${fdtcontroladdr}"
