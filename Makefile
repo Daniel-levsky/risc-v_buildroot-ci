@@ -18,7 +18,8 @@ REPORTS     := $(CURDIR)/reports
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 
 .PHONY: help config build menuconfig savedefconfig test run \
-        docker-image docker-build docker-test docker-shell ci clean distclean
+        docker-image docker-build docker-test docker-shell ci clean distclean \
+        jenkins-up jenkins-down jenkins-logs
 
 help:
 	@echo "make build          - configure ($(DEFCONFIG)) and build images into $(IMAGES)"
@@ -29,6 +30,8 @@ help:
 	@echo "make docker-build   - make build inside Docker"
 	@echo "make docker-test    - make test inside Docker"
 	@echo "make docker-shell   - interactive shell in the builder image"
+	@echo "make jenkins-up     - local Jenkins in Docker on http://localhost:8080 (admin/admin)"
+	@echo "make jenkins-down   - stop local Jenkins (data stays in $(JENKINS_HOME_DIR))"
 
 $(O)/.config: $(EXTERNAL)/configs/$(DEFCONFIG)
 	@test -f $(BR_DIR)/Makefile || { echo "buildroot/ is empty: run 'git submodule update --init'"; exit 1; }
@@ -74,6 +77,23 @@ docker-shell:
 	$(DOCKER_RUN) bash
 
 ci: build test
+
+# ---- Local Jenkins (stage 5) ----
+JENKINS_HOME_DIR ?= $(HOME)/.rvci-jenkins
+JENKINS_ENV = JENKINS_HOME_DIR=$(JENKINS_HOME_DIR) RVCI_UID=$(shell id -u) RVCI_GID=$(shell id -g) \
+	DOCKER_GID=$(shell stat -c %g /var/run/docker.sock 2>/dev/null || echo 999)
+COMPOSE = $(JENKINS_ENV) docker compose -f jenkins/docker-compose.yml
+
+jenkins-up:
+	mkdir -p $(JENKINS_HOME_DIR)
+	$(COMPOSE) up -d --build
+	@echo "Jenkins: http://localhost:8080  (admin / $${JENKINS_ADMIN_PASSWORD:-admin})"
+
+jenkins-down:
+	$(COMPOSE) down
+
+jenkins-logs:
+	$(COMPOSE) logs -f
 
 clean:
 	rm -rf $(O) $(REPORTS)
