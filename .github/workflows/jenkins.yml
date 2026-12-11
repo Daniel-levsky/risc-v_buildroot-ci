@@ -1,0 +1,60 @@
+# Integration check for the Jenkins setup: start the local Jenkins exactly as a
+# developer would (make jenkins-up), run the Jenkinsfile pipeline, require SUCCESS.
+name: Jenkins pipeline
+
+on:
+  push:
+    branches: [main]
+    paths: [Jenkinsfile, "jenkins/**", ".github/workflows/jenkins.yml", "scripts/jenkins-run-job.sh"]
+  pull_request:
+    paths: [Jenkinsfile, "jenkins/**", ".github/workflows/jenkins.yml", "scripts/jenkins-run-job.sh"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jenkins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jenkins:
+    name: Jenkinsfile in local Jenkins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      # Reuse the caches produced by the main CI workflow (read-only here).
+      - name: Restore dl/ cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/dl
+          key: dl-none
+          restore-keys: dl-
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/ccache
+          key: ccache-none
+          restore-keys: ccache-
+
+      - name: Seed Jenkins cache volume
+        run: |
+          mkdir -p .cache
+          docker volume create rvci-cache
+          docker run --rm -v rvci-cache:/cache -v "$PWD/.cache:/src:ro" ubuntu:24.04 \
+            sh -c 'cp -a /src/. /cache/ && chmod -R a+rwX /cache && du -sh /cache/* || true'
+
+      - name: make jenkins-up
+        env:
+          RVCI_REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          RVCI_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: make jenkins-up
+
+      - name: Run pipeline and wait
+        run: scripts/jenkins-run-job.sh http://localhost:8080 risc-v_buildroot-ci
+
+      - name: Jenkins logs
+        if: failure()
+        run: docker logs rvci-jenkins 2>&1 | tail -200
