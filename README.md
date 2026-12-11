@@ -43,7 +43,8 @@ make docker-test                         # загрузка в QEMU и тест�
 | `scripts/run-qemu.sh` | Команда запуска QEMU для каждой архитектуры (по `board/qemu/<arch>-virt/readme.txt`) |
 | `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
-| `tests/` | Тесты на PyTest + pexpect: загрузка, свой пакет на целевой системе, выключение |
+| `tests/` | Тесты на PyTest + pexpect: загрузка, LTP, свой пакет на целевой системе, выключение |
+| `tests/ltp/` | Список тестов LTP для прогона и список известных падений с причинами |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
 | `Jenkinsfile` | Тот же процесс как declarative pipeline (Groovy) для Jenkins |
 | `jenkins/` | Локальный Jenkins в Docker: плагины и настройка через Configuration as Code |
@@ -56,6 +57,7 @@ make docker-test                         # загрузка в QEMU и тест�
 - **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
 - **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
 - **Свой пакет `pcap-analyzer`** и **tcpdump**: анализатор кросс-компилируется под riscv64 и проверяется прямо в образе.
+- **LTP (Linux Test Project)** без Open POSIX и realtime-наборов: только то, что реально запускается в CI.
 - **U-Boot в S-mode** между OpenSBI и ядром: ядро грузится с ext2-раздела, а не подсовывается QEMU через `-kernel`.
 - **Фрагменты конфигурации** вместо полных копий конфигов: `board/common/linux.fragment` для ядра (обе архитектуры)
   и `board/riscv64-virt/uboot.fragment` для U-Boot. Базовые конфиги остаются upstream, в репозитории только отличия.
@@ -100,12 +102,35 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_sample_capture_statistics` | статистика по `sample.pcap` совпадает с ожидаемой |
 | `test_live_capture_of_ping` | `tcpdump` ловит ICMP от `ping`, анализатор видит 6 пакетов и оба адреса |
 | `test_rejects_non_pcap_file` | на не-pcap файле код выхода 2 и понятная ошибка |
+| `test_ltp[<имя>]` | тесты LTP из `tests/ltp/syscalls-smoke`, каждый отдельным тестом (см. ниже) |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
 сохраняется в `reports/<arch>/boot.log`, отчёт — в `reports/<arch>/junit.xml`. Архитектура задаётся
 опцией `pytest --arch` (Makefile передаёт `RVCI_ARCH`). В CI они публикуются как артефакты,
 а сводка по тестам выводится на странице запуска.
+
+## LTP
+
+[Linux Test Project](https://linux-test-project.readthedocs.io/) — стандартный набор тестов ядра
+и системных вызовов. Пакет `ltp-testsuite` из Buildroot ставится в `/usr/lib/ltp-testsuite`.
+
+Полный `runtest/syscalls` (~1500 тестов) под эмуляцией TCG идёт часами, поэтому в CI гоняется
+`tests/ltp/syscalls-smoke`: ~90 тестов на файловый ввод-вывод, метаданные ФС, процессы, сигналы,
+память, время, IPC, epoll/futex и сокеты. Формат тот же, что у `runtest` в LTP, так что любую
+строку оттуда можно просто добавить в список, а `RVCI_LTP_RUNTEST=<файл>` подставляет другой список.
+
+`tests/test_ltp.py` превращает каждую строку в отдельный pytest-тест и разбирает код выхода LTP:
+
+| Код | LTP | В отчёте |
+|---|---|---|
+| 0 | `TPASS` | passed |
+| 32 | `TCONF`: тест неприменим (нет опции ядра, функции) | skipped, с причиной из вывода |
+| 1, 2, 4 и их комбинации | `TFAIL`, `TBROK`, `TWARN` | failed, с хвостом лога теста |
+
+Известные падения (например, из-за эмулятора) перечисляются в `tests/ltp/known-failures` с причиной
+и попадают в отчёт как xfail: прогон остаётся зелёным, но падение не прячется. Таймауты самого LTP
+умножены (`LTP_TIMEOUT_MUL=10`), потому что TCG в разы медленнее железа.
 
 ## CI
 

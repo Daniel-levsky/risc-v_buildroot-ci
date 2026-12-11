@@ -32,9 +32,15 @@ BR2_LINUX_KERNEL_INSTALL_TARGET=y
 BR2_PACKAGE_PCAP_ANALYZER=y
 BR2_PACKAGE_TCPDUMP=y
 
+# Linux Test Project: kernel/syscall conformance suite, run by tests/test_ltp.py
+BR2_PACKAGE_LTP_TESTSUITE=y
+# BR2_PACKAGE_LTP_TESTSUITE_OPEN_POSIX is not set
+# BR2_PACKAGE_LTP_TESTSUITE_REALTIME is not set
+
 # Root filesystem
 BR2_TARGET_ROOTFS_EXT2=y
-BR2_TARGET_ROOTFS_EXT2_SIZE="128M"
+# Room for LTP (~200 MB of test binaries)
+BR2_TARGET_ROOTFS_EXT2_SIZE="512M"
 
 # Firmware (M-mode): OpenSBI
 BR2_TARGET_OPENSBI=y
