@@ -1,4 +1,4 @@
-"""On-target tests for our own package: pcap-analyzer cross-compiled for riscv64.
+"""On-target tests for our own package: pcap-analyzer cross-compiled for the target.
 
 1. The known sample capture gives exactly the expected statistics.
 2. Live traffic captured with tcpdump inside the guest is analysed correctly.
@@ -15,12 +15,12 @@ def analyze(console, path):
     return json.loads(out)
 
 
-def test_binary_is_riscv64(console):
+def test_binary_is_cross_compiled(console, arch_info):
     out, rc = console.run("pcap-analyzer --help")
     assert rc == 0 and "usage: pcap-analyzer" in out
-    # ELF header: e_machine at offset 18, 0xf3 = EM_RISCV.
+    # ELF header: e_machine at offset 18 (little-endian): 0xf3 = EM_RISCV, 0xb7 = EM_AARCH64.
     out, rc = console.run("od -An -tx1 -j18 -N2 /usr/bin/pcap-analyzer")
-    assert rc == 0 and out.split() == ["f3", "00"], out
+    assert rc == 0 and out.split() == [arch_info["elf_machine"], "00"], out
 
 
 def test_sample_capture_statistics(console):

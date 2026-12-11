@@ -1,10 +1,13 @@
 # Single entry point for local builds, Docker and CI.
 # CI only calls `make build` and `make test`; all logic lives here.
 
-DEFCONFIG   ?= rvci_riscv64_virt_defconfig
+# Target architecture. Deliberately not called ARCH: a command-line ARCH= would
+# be passed down to Buildroot and the kernel build and override their own.
+RVCI_ARCH   ?= riscv64
+DEFCONFIG   ?= rvci_$(RVCI_ARCH)_virt_defconfig
 BR_DIR      := $(CURDIR)/buildroot
 EXTERNAL    := $(CURDIR)/external
-O           ?= $(CURDIR)/output
+O           ?= $(CURDIR)/output/$(RVCI_ARCH)
 IMAGES      := $(O)/images
 
 # Caches shared between builds (mounted/cached in CI).
@@ -22,6 +25,7 @@ BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
         jenkins-up jenkins-down jenkins-logs
 
 help:
+	@echo "Architecture: RVCI_ARCH=$(RVCI_ARCH) (riscv64 | aarch64), e.g. make build RVCI_ARCH=aarch64"
 	@echo "make build          - configure ($(DEFCONFIG)) and build images into $(IMAGES)"
 	@echo "make test           - boot images in QEMU and run pytest (JUnit -> reports/)"
 	@echo "make unit           - host unit tests of apps/pcap-analyzer (ASan/UBSan)"
@@ -51,9 +55,10 @@ savedefconfig: $(O)/.config
 	$(BR_MAKE) savedefconfig BR2_DEFCONFIG=$(EXTERNAL)/configs/$(DEFCONFIG)
 
 test:
-	@mkdir -p $(REPORTS)
-	python3 -m pytest tests --images-dir=$(IMAGES) --log-dir=$(REPORTS) \
-		--junitxml=$(REPORTS)/junit.xml
+	@mkdir -p $(REPORTS)/$(RVCI_ARCH)
+	python3 -m pytest tests --arch=$(RVCI_ARCH) --images-dir=$(IMAGES) \
+		--log-dir=$(REPORTS)/$(RVCI_ARCH) --junitxml=$(REPORTS)/$(RVCI_ARCH)/junit.xml \
+		-o junit_suite_name=boot-$(RVCI_ARCH)
 
 # Host build of our own C++ code with sanitizers: catches out-of-bounds reads
 # in the packet decoder long before the code runs on the target.
@@ -66,7 +71,7 @@ unit:
 	ctest --test-dir $(UNIT_BUILD) --output-on-failure --output-junit $(REPORTS)/unit-junit.xml
 
 run:
-	scripts/run-qemu.sh $(IMAGES)
+	scripts/run-qemu.sh $(RVCI_ARCH) $(IMAGES)
 
 # ---- Docker wrappers: same targets, reproducible environment ----
 DOCKER_RUN = docker run --rm $(DOCKER_TTY) \
@@ -79,10 +84,10 @@ docker-image:
 	docker build -t $(DOCKER_IMG) docker
 
 docker-build:
-	$(DOCKER_RUN) make build
+	$(DOCKER_RUN) make build RVCI_ARCH=$(RVCI_ARCH)
 
 docker-test:
-	$(DOCKER_RUN) make test
+	$(DOCKER_RUN) make test RVCI_ARCH=$(RVCI_ARCH)
 
 docker-unit:
 	$(DOCKER_RUN) make unit
@@ -110,7 +115,7 @@ jenkins-logs:
 	$(COMPOSE) logs -f
 
 clean:
-	rm -rf $(O) $(REPORTS) $(UNIT_BUILD)
+	rm -rf $(O) $(REPORTS)/$(RVCI_ARCH) $(UNIT_BUILD)
 
 distclean: clean
-	rm -rf $(CURDIR)/.cache
+	rm -rf $(CURDIR)/output $(REPORTS) $(CURDIR)/.cache

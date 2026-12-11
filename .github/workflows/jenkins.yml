@@ -31,20 +31,25 @@ jobs:
         with:
           path: .cache/dl
           key: dl-none
-          restore-keys: dl-
+          restore-keys: |
+            dl-riscv64-
+            dl-
       - name: Restore ccache
         uses: actions/cache/restore@v6
         with:
           path: .cache/ccache
           key: ccache-none
-          restore-keys: ccache-
+          restore-keys: ccache-riscv64-
 
       - name: Seed Jenkins cache volume
         run: |
           mkdir -p .cache
           docker volume create rvci-cache
           docker run --rm -v rvci-cache:/cache -v "$PWD/.cache:/src:ro" ubuntu:24.04 \
-            sh -c 'cp -a /src/. /cache/ && chmod -R a+rwX /cache && du -sh /cache/* || true'
+            sh -c 'mkdir -p /cache/dl /cache/ccache-riscv64 &&
+                   cp -a /src/dl/. /cache/dl/ 2>/dev/null;
+                   cp -a /src/ccache/. /cache/ccache-riscv64/ 2>/dev/null;
+                   chmod -R a+rwX /cache && du -sh /cache/* || true'
 
       - name: make jenkins-up
         env:
