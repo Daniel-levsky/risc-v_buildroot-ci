@@ -17,6 +17,7 @@ services:
     environment:
       JENKINS_HOME: ${JENKINS_HOME_DIR:?set by make jenkins-up}
       HOME: ${JENKINS_HOME_DIR}
+      COPY_REFERENCE_FILE_LOG: ${JENKINS_HOME_DIR}/copy_reference_file.log
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin}
       RVCI_REPO_URL: ${RVCI_REPO_URL:-https://github.com/Daniel-levsky/risc-v_buildroot-ci.git}
       RVCI_BRANCH: ${RVCI_BRANCH:-*/main}
