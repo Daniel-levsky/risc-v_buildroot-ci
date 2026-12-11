@@ -13,8 +13,17 @@ BOOT_TIMEOUT = int(os.environ.get("RVCI_BOOT_TIMEOUT", "300"))
 CMD_TIMEOUT = int(os.environ.get("RVCI_CMD_TIMEOUT", "30"))
 
 
+# Per-architecture facts the tests check against.
+ARCHES = {
+    "riscv64": {"uname": "riscv64", "elf_machine": "f3", "images": ("fw_jump.bin", "Image", "rootfs.ext2")},
+    "aarch64": {"uname": "aarch64", "elf_machine": "b7", "images": ("Image", "rootfs.ext2")},
+}
+
+
 def pytest_addoption(parser):
-    parser.addoption("--images-dir", default=str(ROOT / "output" / "images"))
+    parser.addoption("--arch", default="riscv64", choices=sorted(ARCHES))
+    parser.addoption("--images-dir", default=None,
+                     help="default: output/<arch>/images")
     parser.addoption("--log-dir", default=str(ROOT / "reports"))
 
 
@@ -40,16 +49,27 @@ class Console:
 
 
 @pytest.fixture(scope="session")
-def images_dir(pytestconfig) -> Path:
-    path = Path(pytestconfig.getoption("--images-dir"))
-    for name in ("fw_jump.bin", "Image", "rootfs.ext2"):
+def arch(pytestconfig) -> str:
+    return pytestconfig.getoption("--arch")
+
+
+@pytest.fixture(scope="session")
+def arch_info(arch) -> dict:
+    return ARCHES[arch]
+
+
+@pytest.fixture(scope="session")
+def images_dir(pytestconfig, arch) -> Path:
+    opt = pytestconfig.getoption("--images-dir")
+    path = Path(opt) if opt else ROOT / "output" / arch / "images"
+    for name in ARCHES[arch]["images"]:
         if not (path / name).is_file():
             pytest.exit(f"missing {path / name}: run 'make build' first", returncode=2)
     return path
 
 
 @pytest.fixture(scope="session")
-def qemu(pytestconfig, images_dir):
+def qemu(pytestconfig, arch, images_dir):
     """Start QEMU, wait for the login prompt and yield the raw pexpect child."""
     log_dir = Path(pytestconfig.getoption("--log-dir"))
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -57,7 +77,7 @@ def qemu(pytestconfig, images_dir):
 
     child = pexpect.spawn(
         str(ROOT / "scripts" / "run-qemu.sh"),
-        [str(images_dir)],
+        [arch, str(images_dir)],
         encoding="utf-8",
         codec_errors="replace",
         timeout=BOOT_TIMEOUT,
