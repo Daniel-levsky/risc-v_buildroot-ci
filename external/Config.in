@@ -1,3 +1,4 @@
 menu "RVCI packages"
 source "$BR2_EXTERNAL_RVCI_PATH/package/pcap-analyzer/Config.in"
+source "$BR2_EXTERNAL_RVCI_PATH/package/rvci-chardev/Config.in"
 endmenu

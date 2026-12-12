@@ -31,6 +31,8 @@ BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
 
 # Own package (BR2_EXTERNAL) and tcpdump
 BR2_PACKAGE_PCAP_ANALYZER=y
+# Own kernel module (drivers/rvci-chardev): /dev/rvci + rvcictl
+BR2_PACKAGE_RVCI_CHARDEV=y
 BR2_PACKAGE_TCPDUMP=y
 
 # SSH server (key authentication only, see rootfs-overlay/etc/default/dropbear)

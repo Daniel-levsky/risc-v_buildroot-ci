@@ -44,6 +44,8 @@ make docker-test                         # загрузка в QEMU и тест�
 | `scripts/run-qemu.sh` | Команда запуска QEMU для каждой архитектуры (по `board/qemu/<arch>-virt/readme.txt`) |
 | `apps/pcap-analyzer/` | Свой анализатор PCAP на C++17 ([README](apps/pcap-analyzer/README.md)), собирается в образ как пакет Buildroot |
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
+| `drivers/rvci-chardev/` | Свой модуль ядра: символьное устройство `/dev/rvci` и утилита `rvcictl` |
+| `external/package/rvci-chardev/` | Пакет Buildroot для модуля (`kernel-module` + `generic-package`) |
 | `tests/` | Тесты на PyTest + pexpect: загрузка, LTP, свой пакет на целевой системе, SSH, выключение |
 | `tests/ltp/` | Список тестов LTP для прогона и список известных падений с причинами |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
@@ -58,6 +60,7 @@ make docker-test                         # загрузка в QEMU и тест�
 - **Нет сборки host-QEMU**: используется `qemu-system-riscv64` из Docker-образа.
 - **Overlay и post-build скрипт** из `BR2_EXTERNAL`: в образ кладётся `/etc/rvci-release` с git SHA сборки, тест это проверяет.
 - **Свой пакет `pcap-analyzer`** и **tcpdump**: анализатор кросс-компилируется под riscv64 и проверяется прямо в образе.
+- **Свой модуль ядра `rvci_chardev`**, собирается вне дерева ядра против ядра образа.
 - **SSH-сервер dropbear**, вход только по ключу (`rootfs-overlay/etc/default/dropbear`).
 - **LTP (Linux Test Project)** без Open POSIX и realtime-наборов: только то, что реально запускается в CI.
 - **U-Boot в S-mode** между OpenSBI и ядром: ядро грузится с ext2-раздела, а не подсовывается QEMU через `-kernel`.
@@ -110,12 +113,39 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_ssh_exit_status_and_streams` | код выхода, stdout и stderr приходят раздельно и без искажений |
 | `test_scp_round_trip` | 256 КБ случайных данных туда и обратно через `scp`, sha256 совпадает |
 | `test_password_login_is_refused` | вход по паролю запрещён |
+| `test_module_loads_and_creates_device` и ещё 7 в `test_kernel_module.py` | свой модуль ядра: загрузка, `/dev/rvci`, порядок данных, блокировки, poll, ioctl, параметр, выгрузка (см. ниже) |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
 сохраняется в `reports/<arch>/boot.log`, отчёт — в `reports/<arch>/junit.xml`. Архитектура задаётся
 опцией `pytest --arch` (Makefile передаёт `RVCI_ARCH`). В CI они публикуются как артефакты,
 а сводка по тестам выводится на странице запуска.
+
+## Модуль ядра rvci_chardev
+
+`drivers/rvci-chardev/rvci_chardev.c` — символьное устройство `/dev/rvci` с FIFO в ядре (`kfifo`).
+Все, кто открыл устройство, работают с одной очередью, как с именованным каналом:
+
+| Операция | Поведение |
+|---|---|
+| `write()` | дописывает в FIFO; при заполненном FIFO засыпает до появления места, с `O_NONBLOCK` возвращает `EAGAIN` |
+| `read()` | забирает данные по порядку; при пустом FIFO засыпает до записи, с `O_NONBLOCK` возвращает `EAGAIN` |
+| `poll()` | `POLLIN`, если есть данные, `POLLOUT`, если есть место |
+| `ioctl(RVCI_IOC_GET_STATS)` | размер, занятость, счётчики байт и вызовов (`struct rvci_stats` в `rvci_chardev.h`) |
+| `ioctl(RVCI_IOC_RESET)` | очищает FIFO и счётчики, будит ждущих писателей |
+| `bufsize=` | размер FIFO при загрузке, 2 байта–1 МБ, округляется вверх до степени двойки |
+
+- Устройство регистрируется как `miscdevice`: младший номер выдаётся динамически, узел `/dev/rvci`
+  создаёт devtmpfs.
+- Доступ к FIFO и счётчикам защищён мьютексом. Ожидание идёт без захваченного мьютекса
+  (`wait_event_interruptible`), после пробуждения условие проверяется снова под мьютексом.
+- `ioctl` использует только поля фиксированного размера, поэтому `compat_ptr_ioctl` подходит
+  32-битным программам на 64-битном ядре.
+- Пакет Buildroot собирает модуль инфраструктурой `kernel-module` против только что собранного
+  ядра, а `rvcictl` — кросс-компилятором. Ядро получает `CONFIG_MODULE_UNLOAD` из `linux.fragment`.
+
+`rvcictl stats|reset|poll|nb-read|fill` даёт тестам то, чего нет в shell: `ioctl`, `poll` и `O_NONBLOCK`.
+Локально модуль собирается и против ядра хоста: `make -C drivers/rvci-chardev`.
 
 ## LTP
 

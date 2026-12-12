@@ -1,0 +1,1 @@
+obj-m := rvci_chardev.o
