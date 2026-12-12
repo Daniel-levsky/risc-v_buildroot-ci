@@ -20,8 +20,8 @@ REPORTS     := $(CURDIR)/reports
 
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 
-.PHONY: help config build menuconfig savedefconfig test unit run \
-        docker-image docker-build docker-test docker-unit docker-shell ci clean distclean \
+.PHONY: help config build menuconfig savedefconfig test unit run metrics \
+        docker-image docker-build docker-test docker-unit docker-shell docker-metrics ci clean distclean \
         jenkins-up jenkins-down jenkins-logs
 
 help:
@@ -29,6 +29,7 @@ help:
 	@echo "make build          - configure ($(DEFCONFIG)) and build images into $(IMAGES)"
 	@echo "make test           - boot images in QEMU and run pytest (JUnit -> reports/)"
 	@echo "make unit           - host unit tests of apps/pcap-analyzer (ASan/UBSan)"
+	@echo "make metrics        - build time and size per package -> reports/<arch>/build-metrics.json"
 	@echo "make run            - boot images interactively (exit: Ctrl-A X)"
 	@echo "make menuconfig     - Buildroot menuconfig; then 'make savedefconfig'"
 	@echo "make docker-image   - build the builder Docker image"
@@ -73,6 +74,12 @@ unit:
 run:
 	scripts/run-qemu.sh $(RVCI_ARCH) $(IMAGES)
 
+# Buildroot's own instrumentation: graph-build reads build/build-time.log,
+# graph-size writes per-package installed sizes. PNG charts land in $(O)/graphs.
+metrics:
+	$(BR_MAKE) graph-build graph-size BR2_GRAPH_OUT=png
+	python3 scripts/build-metrics.py $(O) $(RVCI_ARCH) $(REPORTS)/$(RVCI_ARCH)/build-metrics.json
+
 # ---- Docker wrappers: same targets, reproducible environment ----
 # The container runs as the calling user (files in the checkout stay theirs).
 # Host passwd/group give that uid a name and home: ssh and ssh-keygen in the
@@ -95,6 +102,9 @@ docker-test:
 
 docker-unit:
 	$(DOCKER_RUN) make unit
+
+docker-metrics:
+	$(DOCKER_RUN) make metrics RVCI_ARCH=$(RVCI_ARCH)
 
 docker-shell:
 	$(DOCKER_RUN) bash

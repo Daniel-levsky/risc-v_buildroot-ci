@@ -117,6 +117,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Per-package build time and installed size from Buildroot's own logs.
+      - name: make metrics (in Docker)
+        run: make docker-metrics
+
+      - name: Upload build metrics
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-metrics-${{ matrix.arch }}
+          path: |
+            reports/${{ matrix.arch }}/build-metrics.json
+            output/${{ matrix.arch }}/graphs/*.png
+          if-no-files-found: warn
+
       - name: Upload build config
         if: always()
         uses: actions/upload-artifact@v7
@@ -168,3 +181,50 @@ jobs:
           name: test-reports-${{ matrix.arch }}
           path: reports/${{ matrix.arch }}/
           if-no-files-found: warn
+
+  # Compare this run with the last green run on main: image size, boot time,
+  # build time. Regressions above the thresholds become warnings in the summary.
+  metrics:
+    name: Metrics (compared with main)
+    needs: [build, test]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-metrics-*
+          path: in
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: test-reports-*
+          path: in
+
+      - name: Baseline from the last green main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ]; then
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name metrics --dir baseline \
+              || echo "run $run_id has no metrics artifact yet"
+          fi
+
+      - name: Compare
+        run: |
+          python3 scripts/metrics-report.py in metrics baseline
+          cat metrics/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload metrics (baseline for the next runs)
+        uses: actions/upload-artifact@v7
+        with:
+          name: metrics
+          path: metrics/
+          retention-days: 90
