@@ -5,8 +5,10 @@ Usage: grafana-check.py [GRAFANA_URL]   (default http://localhost:3000)
 
 Takes the dashboard as Grafana serves it (so provisioning is checked too), runs
 every panel query through Grafana's /api/ds/query exactly as the browser would,
-and fails if a query errors or returns no rows. Catches broken SQL, a wrong
-data source uid and an empty database, which a 'container is healthy' check does not.
+and fails if a query errors or every panel comes back empty. Catches broken SQL,
+a wrong data source uid and an empty database, which a 'container is healthy'
+check does not. A single empty panel is only reported: old runs may lack some
+metrics (build metrics were missing from the artifact before it was fixed).
 """
 import base64
 import json
@@ -35,7 +37,7 @@ def main() -> int:
     health = call("/api/datasources/uid/rvci-pg/health")
     print(f"data source: {health['status']} ({health['message']})")
     dash = call("/api/dashboards/uid/rvci-metrics")["dashboard"]
-    failed = 0
+    failed = empty = 0
     for panel in dash["panels"]:
         for target in panel["targets"]:
             query = dict(target, rawSql=target["rawSql"].replace("$arch", ARCH),
@@ -46,11 +48,13 @@ def main() -> int:
                 error, n = result.get("error"), rows(result)
             except urllib.error.HTTPError as e:
                 error, n = f"HTTP {e.code}: {e.read().decode()[:300]}", 0
-            ok = not error and n > 0
-            failed += not ok
-            print(f"{'ok  ' if ok else 'FAIL'} {panel['title']}: {error or f'{n} rows'}")
-    print(f"{len(dash['panels'])} panels, {failed} failed")
-    return 1 if failed else 0
+            failed += bool(error)
+            empty += not error and n == 0
+            status = "FAIL" if error else "ok  " if n else "empty"
+            print(f"{status} {panel['title']}: {error or f'{n} rows'}")
+    total = len(dash["panels"])
+    print(f"{total} panels, {failed} failed, {empty} empty")
+    return 1 if failed or empty == total else 0
 
 
 if __name__ == "__main__":
