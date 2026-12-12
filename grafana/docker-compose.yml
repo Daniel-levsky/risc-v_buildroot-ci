@@ -1,0 +1,49 @@
+# Metrics dashboard for this project:  make grafana-up && make grafana-load
+#   -> http://localhost:3000  (opens without login; admin / admin to edit)
+#
+# PostgreSQL keeps the history of CI metrics (tables: runs, boot_stages, packages),
+# Grafana reads it through its built-in PostgreSQL data source. Data source and
+# dashboard are provisioned from files in this directory: nothing is set up by hand.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: rvci-postgres
+    environment:
+      POSTGRES_USER: rvci
+      POSTGRES_PASSWORD: rvci
+      POSTGRES_DB: rvci
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rvci -d rvci"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    container_name: rvci-grafana
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rvci-metrics.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health | grep -q '\"database\": *\"ok\"'"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  pgdata:
