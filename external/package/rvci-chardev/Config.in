@@ -1,0 +1,14 @@
+config BR2_PACKAGE_RVCI_CHARDEV
+	bool "rvci-chardev"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Out-of-tree kernel module rvci_chardev: a FIFO character
+	  device /dev/rvci with blocking and non-blocking read/write,
+	  poll() and ioctl() for statistics. Also installs rvcictl,
+	  the userspace tool the on-target tests use for ioctl, poll
+	  and O_NONBLOCK.
+
+	  Source: drivers/rvci-chardev in this repository.
+
+comment "rvci-chardev needs a Linux kernel to be built"
+	depends on !BR2_LINUX_KERNEL
