@@ -22,7 +22,7 @@ BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 
 .PHONY: help config build menuconfig savedefconfig test unit run metrics \
         docker-image docker-build docker-test docker-unit docker-shell docker-metrics ci clean distclean \
-        jenkins-up jenkins-down jenkins-logs
+        jenkins-up jenkins-down jenkins-logs grafana-up grafana-load grafana-down
 
 help:
 	@echo "Architecture: RVCI_ARCH=$(RVCI_ARCH) (riscv64 | aarch64), e.g. make build RVCI_ARCH=aarch64"
@@ -38,6 +38,9 @@ help:
 	@echo "make docker-shell   - interactive shell in the builder image"
 	@echo "make jenkins-up     - local Jenkins in Docker on http://localhost:8080 (admin/admin)"
 	@echo "make jenkins-down   - stop local Jenkins (data stays in $(JENKINS_HOME_DIR))"
+	@echo "make grafana-up     - PostgreSQL + Grafana with the metrics dashboard on http://localhost:3000"
+	@echo "make grafana-load   - load metrics of the last $(GRAFANA_RUNS) main runs from GitHub (needs gh)"
+	@echo "make grafana-down   - stop Grafana (history stays in a Docker volume)"
 
 $(O)/.config: $(EXTERNAL)/configs/$(DEFCONFIG)
 	@test -f $(BR_DIR)/Makefile || { echo "buildroot/ is empty: run 'git submodule update --init'"; exit 1; }
@@ -127,6 +130,27 @@ jenkins-down:
 
 jenkins-logs:
 	$(COMPOSE) logs -f
+
+# ---- Metrics history in Grafana ----
+# CI keeps a 'metrics' artifact per run (90 days); grafana-load downloads them
+# with gh into $(GRAFANA_DATA) and upserts them into PostgreSQL, so the history
+# in the database outlives the artifacts.
+GRAFANA_RUNS ?= 30
+GRAFANA_REPO ?= Daniel-levsky/risc-v_buildroot-ci
+GRAFANA_DATA ?= $(CURDIR)/.cache/metrics-history
+GRAFANA_COMPOSE = docker compose -f grafana/docker-compose.yml
+
+grafana-up:
+	$(GRAFANA_COMPOSE) up -d --wait
+	@echo "Grafana: http://localhost:3000  (dashboard opens without login; admin / $${GRAFANA_ADMIN_PASSWORD:-admin})"
+
+grafana-load:
+	python3 scripts/metrics-history.py fetch $(GRAFANA_DATA) --repo $(GRAFANA_REPO) --limit $(GRAFANA_RUNS)
+	python3 scripts/metrics-history.py sql $(GRAFANA_DATA) | \
+		$(GRAFANA_COMPOSE) exec -T postgres psql -q -v ON_ERROR_STOP=1 -U rvci -d rvci
+
+grafana-down:
+	$(GRAFANA_COMPOSE) down
 
 clean:
 	rm -rf $(O) $(REPORTS)/$(RVCI_ARCH) $(UNIT_BUILD)

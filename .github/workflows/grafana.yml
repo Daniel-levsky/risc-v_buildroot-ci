@@ -1,0 +1,58 @@
+# Integration check for the metrics dashboard: start PostgreSQL + Grafana exactly
+# as a developer would (make grafana-up), load real metrics of main runs
+# (make grafana-load) and run every panel query through the Grafana API.
+name: Grafana dashboard
+
+on:
+  push:
+    branches: [main]
+    paths: ["grafana/**", ".github/workflows/grafana.yml", "scripts/metrics-history.py", "scripts/grafana-check.py"]
+  pull_request:
+    paths: ["grafana/**", ".github/workflows/grafana.yml", "scripts/metrics-history.py", "scripts/grafana-check.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read   # gh run download of the 'metrics' artifacts
+
+concurrency:
+  group: grafana-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  grafana:
+    name: Dashboard on real CI metrics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start PostgreSQL and Grafana
+        run: make grafana-up
+
+      - name: Load metrics of main runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make grafana-load GRAFANA_REPO="$GITHUB_REPOSITORY" GRAFANA_RUNS=10
+
+      - name: Load the same data again (must be idempotent)
+        run: |
+          psql() { docker compose -f grafana/docker-compose.yml exec -T postgres \
+                     psql -q -v ON_ERROR_STOP=1 -U rvci -d rvci "$@"; }
+          count() { psql -tA -c 'SELECT count(*) FROM runs'; }
+          before=$(count)
+          python3 scripts/metrics-history.py sql .cache/metrics-history | psql
+          after=$(count)
+          echo "rows in runs: $before -> $after"
+          test "$before" -gt 0 && test "$before" -eq "$after"
+
+      - name: Run every panel query through Grafana
+        run: python3 scripts/grafana-check.py
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f grafana/docker-compose.yml logs --tail 200
+
+      - name: Stop
+        if: always()
+        run: make grafana-down
