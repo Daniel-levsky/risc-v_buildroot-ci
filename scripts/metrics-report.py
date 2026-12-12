@@ -51,8 +51,15 @@ def junit_counts(path: Path) -> dict:
     return counts
 
 
+def find(directory: Path, name: str) -> Path:
+    """The file anywhere under directory. upload-artifact with several paths keeps
+    them relative to their common root, so build-metrics.json arrives as
+    build-metrics-<arch>/reports/<arch>/build-metrics.json, not at the top."""
+    return next(directory.rglob(name), directory / name)
+
+
 def merge(in_dir: Path, arch: str) -> dict | None:
-    build = load(in_dir / f"build-metrics-{arch}" / "build-metrics.json")
+    build = load(find(in_dir / f"build-metrics-{arch}", "build-metrics.json"))
     boot = load(in_dir / f"test-reports-{arch}" / "boot-metrics.json")
     if not build and not boot:
         return None
