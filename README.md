@@ -116,6 +116,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_scp_round_trip` | 256 КБ случайных данных туда и обратно через `scp`, sha256 совпадает |
 | `test_password_login_is_refused` | вход по паролю запрещён |
 | `test_module_loads_and_creates_device` и ещё 7 в `test_kernel_module.py` | свой модуль ядра: загрузка, `/dev/rvci`, порядок данных, блокировки, poll, ioctl, параметр, выгрузка (см. ниже) |
+| `test_breakpoint_in_module` | gdb через gdbstub QEMU останавливает гостя в `rvci_write()` модуля, проверяет аргумент, адрес возврата и отпускает (см. ниже) |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
@@ -148,6 +149,31 @@ Device Tree, который QEMU генерирует для машины `virt`
 
 `rvcictl stats|reset|poll|nb-read|fill` даёт тестам то, чего нет в shell: `ioctl`, `poll` и `O_NONBLOCK`.
 Локально модуль собирается и против ядра хоста: `make -C drivers/rvci-chardev`.
+
+### Отладка модуля через GDB
+
+У QEMU есть gdbstub: gdb подключается к виртуальной машине как к JTAG-отладчику и видит её
+процессоры. `scripts/run-qemu.sh` включает его переменной `RVCI_GDB_PORT`.
+
+```sh
+RVCI_GDB_PORT=1234 make run                    # в госте: modprobe rvci_chardev
+cat /sys/module/rvci_chardev/sections/.text    # в госте: адрес, куда загружен код модуля
+gdb-multiarch -ex 'target remote :1234' \
+    -ex 'add-symbol-file output/riscv64/images/rvci_chardev.ko.debug 0x<адрес .text>' \
+    -ex 'break rvci_write' -ex continue        # и в госте: echo hi > /dev/rvci
+```
+
+- На целевую систему ставится модуль без отладочной информации (`INSTALL_MOD_STRIP`), а копия
+  из каталога сборки с DWARF кладётся в `images/rvci_chardev.ko.debug`. Модуль собирается с `-g`
+  (`Kbuild`), даже если само ядро собрано без `CONFIG_DEBUG_INFO`: так не растут время сборки и
+  размер ядра.
+- Адреса секций модуля разные при каждой загрузке, поэтому `add-symbol-file` получает их из
+  `/sys/module/rvci_chardev/sections/` (то же делает скрипт ядра `lx-symbols`).
+- `test_gdb.py` делает это автоматически. Он ставит точку останова на первую инструкцию
+  `rvci_write()` и проверяет:
+  - третий аргумент (`count`) по соглашению о вызовах лежит в `a2` (RISC-V) или `x2` (AArch64);
+  - адрес возврата в `ra` или `x30` указывает внутрь `vfs_write()` по `/proc/kallsyms`;
+  - после `detach` гость продолжает работу, а запись доходит до FIFO.
 
 ## LTP
 

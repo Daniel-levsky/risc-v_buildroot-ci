@@ -1,1 +1,6 @@
 obj-m := rvci_chardev.o
+
+# DWARF for this module even when the kernel is built without CONFIG_DEBUG_INFO:
+# the copy installed on the target is stripped, the build-tree copy is kept as
+# images/rvci_chardev.ko.debug for gdb (tests/test_gdb.py).
+ccflags-y += -g

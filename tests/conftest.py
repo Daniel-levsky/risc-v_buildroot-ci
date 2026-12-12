@@ -20,11 +20,13 @@ CMD_TIMEOUT = int(os.environ.get("RVCI_CMD_TIMEOUT", "30"))
 # "stages": console markers of each boot stage, in the order they must appear.
 LINUX_STAGES = ("Linux version", "Run /sbin/init")
 ARCHES = {
-    "riscv64": {"uname": "riscv64", "elf_machine": "f3",
+    # "gdb_regs": registers that hold the 3rd argument and the return address at
+    # function entry (calling convention: RISC-V a0-a7/ra, AArch64 x0-x7/x30).
+    "riscv64": {"uname": "riscv64", "elf_machine": "f3", "gdb_regs": ("a2", "ra"),
                 "images": ("fw_jump.bin", "u-boot.bin", "rootfs.ext2"),
                 "stages": ("OpenSBI", "U-Boot 20", "RVCI: loading /boot/Image", "Starting kernel")
                 + LINUX_STAGES},
-    "aarch64": {"uname": "aarch64", "elf_machine": "b7",
+    "aarch64": {"uname": "aarch64", "elf_machine": "b7", "gdb_regs": ("x2", "x30"),
                 "images": ("Image", "rootfs.ext2"),
                 "stages": LINUX_STAGES},
 }
@@ -78,16 +80,28 @@ class StageClock:
 class Console:
     """Thin wrapper around a pexpect session on the QEMU serial console."""
 
+    MARKER = "__RC__"
+
     def __init__(self, child: pexpect.spawn):
         self.child = child
 
     def run(self, cmd: str, timeout: int = CMD_TIMEOUT) -> tuple[str, int]:
         """Run a shell command, return (output, exit_code)."""
-        marker = "__RC__"
-        self.child.sendline(f"{cmd}; echo {marker}$?")
+        self.start(cmd)
+        return self.finish(timeout)
+
+    def start(self, cmd: str) -> None:
+        """Send a command without waiting for it (finish() collects the result).
+
+        For commands that cannot complete yet, e.g. while gdb holds the guest.
+        """
+        self.child.sendline(f"{cmd}; echo {self.MARKER}$?")
+
+    def finish(self, timeout: int = CMD_TIMEOUT) -> tuple[str, int]:
+        """Wait for the command sent by start(), return (output, exit_code)."""
         # The echo of our own command also contains the marker text, so match
         # the marker followed by digits at the start of a line.
-        self.child.expect(rf"\n{marker}(\d+)\r*\n", timeout=timeout)
+        self.child.expect(rf"\n{self.MARKER}(\d+)\r*\n", timeout=timeout)
         rc = int(self.child.match.group(1))
         out = self.child.before
         self.child.expect_exact(PROMPT, timeout=timeout)
@@ -123,12 +137,13 @@ def qemu(pytestconfig, arch, images_dir):
     log_dir.mkdir(parents=True, exist_ok=True)
     logfile = open(log_dir / "boot.log", "w", encoding="utf-8", errors="replace")
 
-    # QEMU forwards this host port to the guest's sshd (tests/test_ssh.py).
-    ssh_port = free_port()
+    # QEMU forwards this host port to the guest's sshd (tests/test_ssh.py)
+    # and serves its gdbstub on the other one (tests/test_gdb.py).
+    ssh_port, gdb_port = free_port(), free_port()
     child = pexpect.spawn(
         str(ROOT / "scripts" / "run-qemu.sh"),
         [arch, str(images_dir)],
-        env={**os.environ, "RVCI_SSH_PORT": str(ssh_port)},
+        env={**os.environ, "RVCI_SSH_PORT": str(ssh_port), "RVCI_GDB_PORT": str(gdb_port)},
         encoding="utf-8",
         codec_errors="replace",
         timeout=BOOT_TIMEOUT,
@@ -136,6 +151,7 @@ def qemu(pytestconfig, arch, images_dir):
     clock = StageClock(logfile, ARCHES[arch]["stages"] + ("login:",))
     child.logfile_read = clock
     child.ssh_port = ssh_port
+    child.gdb_port = gdb_port
     child.boot_output = ""
     try:
         child.expect("login:", timeout=BOOT_TIMEOUT)

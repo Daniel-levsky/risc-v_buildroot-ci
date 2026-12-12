@@ -114,6 +114,7 @@ jobs:
             output/${{ matrix.arch }}/images/fw_jump.*
             output/${{ matrix.arch }}/images/u-boot.bin
             output/${{ matrix.arch }}/images/rootfs.ext2
+            output/${{ matrix.arch }}/images/rvci_chardev.ko.debug
           if-no-files-found: error
           retention-days: 14
 
