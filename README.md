@@ -115,6 +115,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_password_login_is_refused` | вход по паролю запрещён |
 | `test_module_loads_and_creates_device` и ещё 7 в `test_kernel_module.py` | свой модуль ядра: загрузка, `/dev/rvci`, порядок данных, блокировки, poll, ioctl, параметр, выгрузка (см. ниже) |
 | `test_breakpoint_in_module` | gdb через gdbstub QEMU останавливает гостя в `rvci_write()` модуля, проверяет аргумент, адрес возврата и отпускает (см. ниже) |
+| `test_panic_reboots_and_system_comes_back` | в отдельном QEMU роняет ядро через SysRq, проверяет отчёт о панике со стеком, перезагрузку и повторную загрузку до `login:` (см. ниже) |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
 На каждый шаг есть таймаут (`RVCI_BOOT_TIMEOUT`, `RVCI_CMD_TIMEOUT`), полный лог консоли
@@ -172,6 +173,22 @@ gdb-multiarch -ex 'target remote :1234' \
   - третий аргумент (`count`) по соглашению о вызовах лежит в `a2` (RISC-V) или `x2` (AArch64);
   - адрес возврата в `ra` или `x30` указывает внутрь `vfs_write()` по `/proc/kallsyms`;
   - после `detach` гость продолжает работу, а запись доходит до FIFO.
+
+### Паника ядра
+
+Устройство без присмотра не должно зависать после паники. `kernel.panic=N` велит ядру
+перезагрузить машину через N секунд, и система должна сама подняться обратно.
+`test_panic.py` проверяет это в отдельном экземпляре QEMU, чтобы не ронять общий для тестов:
+
+1. загрузка, `echo 1 > /proc/sys/kernel/panic`;
+2. `echo c > /proc/sysrq-trigger` (`CONFIG_MAGIC_SYSRQ` в `linux.fragment`) вызывает `panic()`;
+3. в консоли есть `Kernel panic - not syncing`, стек вызовов с именами функций до
+   `sysrq_handle_crash` и `Rebooting in 1 seconds`;
+4. загрузка начинается заново с первого этапа (OpenSBI на riscv64, ядро на aarch64) и
+   доходит до `login:`; в новом ядре `kernel.panic` снова 0, а uptime маленький.
+
+Сброс идёт штатным путём: на riscv64 ядро просит OpenSBI через SBI SRST, на aarch64 —
+прошивку через PSCI `SYSTEM_RESET`, и QEMU перезапускает машину. Полный лог в `reports/<arch>/panic.log`.
 
 ## LTP
 
