@@ -22,5 +22,12 @@ define RVCI_CHARDEV_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/rvcictl $(TARGET_DIR)/usr/bin/rvcictl
 endef
 
+# Unstripped module with debug info next to the images, for gdb on the host:
+# the target gets a stripped copy (INSTALL_MOD_STRIP), which has no DWARF.
+define RVCI_CHARDEV_INSTALL_DEBUG_MODULE
+	$(INSTALL) -D -m 0644 $(@D)/rvci_chardev.ko $(BINARIES_DIR)/rvci_chardev.ko.debug
+endef
+RVCI_CHARDEV_POST_INSTALL_TARGET_HOOKS += RVCI_CHARDEV_INSTALL_DEBUG_MODULE
+
 $(eval $(kernel-module))
 $(eval $(generic-package))
