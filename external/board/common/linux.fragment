@@ -9,3 +9,6 @@ CONFIG_BLK_DEV_LOOP=y
 # Own out-of-tree module (drivers/rvci-chardev): tests load and unload it
 CONFIG_MODULES=y
 CONFIG_MODULE_UNLOAD=y
+# Crash on demand (echo c > /proc/sysrq-trigger) for tests/test_panic.py;
+# not set in the riscv defconfig nor in Buildroot's aarch64 config.
+CONFIG_MAGIC_SYSRQ=y
