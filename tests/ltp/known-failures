@@ -1,2 +1,3 @@
 # LTP tests expected to fail on this setup, format: <name> <reason>.
 # They are reported as xfail instead of failing the run; each needs a reason.
+nanosleep01 TCG timer jitter: QEMU without KVM oversleeps 100 ms by ~0.6 ms on shared CI runners, LTP's threshold is 0.54 ms (fails on real hardware only if the kernel's timers are broken)
