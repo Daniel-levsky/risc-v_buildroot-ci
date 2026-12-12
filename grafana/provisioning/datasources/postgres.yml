@@ -1,0 +1,14 @@
+apiVersion: 1
+datasources:
+  - name: RVCI metrics
+    uid: rvci-pg
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: rvci
+    isDefault: true
+    jsonData:
+      database: rvci
+      sslmode: disable
+      postgresVersion: 1700
+    secureJsonData:
+      password: rvci
