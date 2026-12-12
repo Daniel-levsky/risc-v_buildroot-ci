@@ -43,8 +43,12 @@ def test_panic_reboots_and_system_comes_back(pytestconfig, arch, images_dir):
         child.expect_exact(PANIC, timeout=CMD_TIMEOUT)
         child.expect_exact("Rebooting in 1 seconds", timeout=CMD_TIMEOUT)
         report = child.before
-        # Stack trace with symbol names (CONFIG_KALLSYMS) down to the SysRq handler.
-        assert "sysrq_handle_crash" in report, report[-3000:]
+        # Stack trace with symbol names (CONFIG_KALLSYMS) through the SysRq code.
+        # Not sysrq_handle_crash itself: it ends in a call to panic(), which never
+        # returns, so the compiler puts nothing after that call. The saved return
+        # address then points past the end of the function and is printed as the
+        # next symbol (on riscv64: sysrq_reset_seq_param_set+0x0).
+        assert "__handle_sysrq" in report and "panic+" in report, report[-3000:]
         assert "Call trace:" in report or "Call Trace:" in report, report[-3000:]
 
         # The machine reset: the boot starts over from its first stage.

@@ -182,10 +182,15 @@ gdb-multiarch -ex 'target remote :1234' \
 
 1. загрузка, `echo 1 > /proc/sys/kernel/panic`;
 2. `echo c > /proc/sysrq-trigger` (`CONFIG_MAGIC_SYSRQ` в `linux.fragment`) вызывает `panic()`;
-3. в консоли есть `Kernel panic - not syncing`, стек вызовов с именами функций до
-   `sysrq_handle_crash` и `Rebooting in 1 seconds`;
+3. в консоли есть `Kernel panic - not syncing`, стек вызовов с именами функций через
+   `__handle_sysrq` и `Rebooting in 1 seconds`;
 4. загрузка начинается заново с первого этапа (OpenSBI на riscv64, ядро на aarch64) и
    доходит до `login:`; в новом ядре `kernel.panic` снова 0, а uptime маленький.
+
+Почему в стеке не видно `sysrq_handle_crash`: она заканчивается вызовом `panic()`, из которого
+не возвращаются, и компилятор ничего не ставит после этого вызова. Сохранённый адрес возврата
+указывает за конец функции, и на riscv64 стек показывает вместо неё следующий символ
+(`sysrq_reset_seq_param_set+0x0`). Так выглядят все вызовы `noreturn`-функций в стеке.
 
 Сброс идёт штатным путём: на riscv64 ядро просит OpenSBI через SBI SRST, на aarch64 —
 прошивку через PSCI `SYSTEM_RESET`, и QEMU перезапускает машину. Полный лог в `reports/<arch>/panic.log`.
