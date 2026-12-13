@@ -12,3 +12,8 @@ CONFIG_MODULE_UNLOAD=y
 # Crash on demand (echo c > /proc/sysrq-trigger) for tests/test_panic.py;
 # not set in the riscv defconfig nor in Buildroot's aarch64 config.
 CONFIG_MAGIC_SYSRQ=y
+# fw_cfg belongs to our platform driver (drivers/rvci-fwcfg). The stock
+# qemu_fw_cfg driver is built in on aarch64 (Buildroot's linux.config) and would
+# bind the "qemu,fw-cfg-mmio" node at boot, before our module is loaded.
+# CONFIG_OF is on for both boards: the device comes from the Device Tree.
+# CONFIG_FW_CFG_SYSFS is not set

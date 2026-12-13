@@ -1,0 +1,13 @@
+config BR2_PACKAGE_RVCI_FWCFG
+	bool "rvci-fwcfg"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Out-of-tree platform driver rvci_fwcfg for QEMU's fw_cfg
+	  device. It binds to the "qemu,fw-cfg-mmio" node of the
+	  Device Tree, reads items over MMIO (PIO) or DMA and exposes
+	  them in sysfs and /dev/rvci-fwcfg.
+
+	  Source: drivers/rvci-fwcfg in this repository.
+
+comment "rvci-fwcfg needs a Linux kernel to be built"
+	depends on !BR2_LINUX_KERNEL

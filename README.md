@@ -47,6 +47,8 @@ make docker-test                         # загрузка в QEMU и тест�
 | `external/package/pcap-analyzer/` | Пакет Buildroot для него (`Config.in`, `.mk`, `cmake-package`) |
 | `drivers/rvci-chardev/` | Свой модуль ядра: символьное устройство `/dev/rvci` и утилита `rvcictl` |
 | `external/package/rvci-chardev/` | Пакет Buildroot для модуля (`kernel-module` + `generic-package`) |
+| `drivers/rvci-fwcfg/` | Свой platform-драйвер устройства QEMU fw_cfg: находится через Device Tree, читает по MMIO и DMA |
+| `external/package/rvci-fwcfg/` | Пакет Buildroot для него (`kernel-module`) |
 | `tests/` | Тесты на PyTest + pexpect: загрузка, LTP, свой пакет на целевой системе, SSH, выключение |
 | `tests/ltp/` | Список тестов LTP для прогона и список известных падений с причинами |
 | `.github/workflows/ci.yml` | CI: build → test, кэши, артефакты |
@@ -117,6 +119,7 @@ Device Tree, который QEMU генерирует для машины `virt`
 | `test_password_login_is_refused` | вход по паролю запрещён |
 | `test_module_loads_and_creates_device` и ещё 7 в `test_kernel_module.py` | свой модуль ядра: загрузка, `/dev/rvci`, порядок данных, блокировки, poll, ioctl, параметр, выгрузка (см. ниже) |
 | `test_breakpoint_in_module` | gdb через gdbstub QEMU останавливает гостя в `rvci_write()` модуля, проверяет аргумент, адрес возврата и отпускает (см. ниже) |
+| `test_token_from_host[pio/dma]` и ещё 11 в `test_platform_driver.py` | свой platform-драйвер: узел Device Tree, загрузка по modalias, данные от хоста через fw_cfg по PIO и DMA, unbind/bind, unbind при открытом файле (см. ниже) |
 | `test_panic_reboots_and_system_comes_back` | в отдельном QEMU роняет ядро через SysRq, проверяет отчёт о панике со стеком, перезагрузку и повторную загрузку до `login:` (см. ниже) |
 | `test_poweroff` | `poweroff` корректно гасит систему, QEMU завершается с кодом 0 |
 
@@ -196,6 +199,56 @@ gdb-multiarch -ex 'target remote :1234' \
 
 Сброс идёт штатным путём: на riscv64 ядро просит OpenSBI через SBI SRST, на aarch64 —
 прошивку через PSCI `SYSTEM_RESET`, и QEMU перезапускает машину. Полный лог в `reports/<arch>/panic.log`.
+
+## Platform-драйвер rvci_fwcfg
+
+`rvci_chardev` — модуль без железа: устройство он создаёт сам. Настоящий драйвер работает иначе:
+устройство описано в Device Tree, ядро само создаёт для него `platform_device`, а драйвер
+только объявляет, с какими устройствами умеет работать, и получает вызов `probe()`.
+`drivers/rvci-fwcfg/rvci_fwcfg.c` делает это для устройства, которое есть у машины `virt`
+обеих архитектур, — **fw_cfg** QEMU. Через него хост передаёт гостю данные
+(`-fw_cfg name=opt/...,string=...` или `file=...`).
+
+```
+QEMU (хост)                            Linux (гость)
+-fw_cfg name=opt/rvci/token  ──►  DT: fw-cfg@10100000 { compatible = "qemu,fw-cfg-mmio"; reg = ...; dma-coherent; }
+                                       │ of_platform: platform_device 10100000.fw-cfg (modalias of:N...Cqemu,fw-cfg-mmio)
+                                       ▼
+                                  modprobe ─► совпал of_match_table ─► rvci_fwcfg_probe()
+                                       ├─ ioremap окна reg, проверка подписи "QEMU", чтение каталога файлов
+                                       ├─ sysfs: signature, features, files, select, use_dma, stats
+                                       └─ /dev/rvci-fwcfg: read() отдаёт выбранный файл (PIO или DMA)
+```
+
+| Что | Как сделано |
+|---|---|
+| Поиск устройства | `of_match_table` с `"qemu,fw-cfg-mmio"`; `MODULE_DEVICE_TABLE(of, ...)` кладёт алиас в `modules.alias`, поэтому `modprobe <modalias>` (так делают udev и mdev) находит модуль |
+| Регистры | `devm_platform_ioremap_resource()` по `reg` из DT; регистры big-endian: `iowrite16be`, `iowrite32be` |
+| PIO | селектор, затем чтение регистра данных по байту: каждый доступ — выход в QEMU |
+| DMA | дескриптор и буфер из `dma_alloc_coherent()`; адрес дескриптора пишется в регистр DMA, устройство само копирует данные в память, драйвер ждёт сброса поля `control` |
+| Позиция | драйвер помнит, где стоит устройство; чтение подряд не требует повторного выбора, `lseek` — это выбор файла и пропуск (в DMA одна операция `SKIP`) |
+| Ресурсы | всё, что живёт не дольше привязки, через `devm_*`/`dmam_*`; атрибуты sysfs через `driver.dev_groups` создаёт и удаляет ядро |
+| unbind при открытом файле | состояние в объекте со счётчиком ссылок (`kref`): `remove()` помечает его ушедшим, дальнейшие `read()` возвращают `ENODEV` и не трогают уже отключённые регистры |
+
+Штатный драйвер ядра `qemu_fw_cfg` выключен в `linux.fragment`: в конфигурации aarch64 он встроен
+в ядро и занял бы устройство при загрузке, раньше нашего модуля.
+
+`test_platform_driver.py`: `conftest.py` передаёт QEMU случайный токен и 64 КБ случайных
+данных через `-fw_cfg`, тесты читают их в госте через драйвер и сравнивают с тем, что отправил хост:
+токен и sha256 по PIO и по DMA, чтение со смещения, счётчики `stats` (байты пошли именно выбранным
+путём). Ещё проверяются узел DT и отсутствие драйвера до загрузки, загрузка по modalias,
+`unbind`/`bind` через `/sys/bus/platform/drivers/rvci_fwcfg/` и `unbind` при открытом
+`/dev/rvci-fwcfg` без Oops в `dmesg`.
+
+Посмотреть руками (`make run`):
+
+```sh
+modprobe rvci_fwcfg
+cd /sys/bus/platform/drivers/rvci_fwcfg/*.fw-cfg
+cat signature features files      # QEMU / traditional dma / список файлов fw_cfg
+echo etc/... > select           # любое имя из files (opt/rvci/* есть только в тестах, см. conftest.py)
+od -tx1 /dev/rvci-fwcfg
+```
 
 ## LTP
 

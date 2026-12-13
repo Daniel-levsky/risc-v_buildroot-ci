@@ -1,7 +1,9 @@
 """Fixtures: boot the image in QEMU once per session and log in over the serial console."""
+import hashlib
 import json
 import os
 import re
+import secrets
 import socket
 import time
 from pathlib import Path
@@ -140,9 +142,18 @@ def qemu(pytestconfig, arch, images_dir):
     # QEMU forwards this host port to the guest's sshd (tests/test_ssh.py)
     # and serves its gdbstub on the other one (tests/test_gdb.py).
     ssh_port, gdb_port = free_port(), free_port()
+    # Data the host hands to the guest through QEMU's fw_cfg device; the
+    # platform driver test (tests/test_platform_driver.py) reads it back.
+    # Random each run, so the guest cannot pass by having it baked in.
+    # The blob is not a multiple of the page size: the tail is a short chunk.
+    fwcfg_token = secrets.token_hex(16)
+    fwcfg_blob = log_dir / "fwcfg-blob.bin"
+    fwcfg_blob.write_bytes(os.urandom(64 * 1024 + 123))
+    fwcfg_args = ["-fw_cfg", f"name=opt/rvci/token,string={fwcfg_token}",
+                  "-fw_cfg", f"name=opt/rvci/blob,file={fwcfg_blob}"]
     child = pexpect.spawn(
         str(ROOT / "scripts" / "run-qemu.sh"),
-        [arch, str(images_dir)],
+        [arch, str(images_dir), *fwcfg_args],
         env={**os.environ, "RVCI_SSH_PORT": str(ssh_port), "RVCI_GDB_PORT": str(gdb_port)},
         encoding="utf-8",
         codec_errors="replace",
@@ -152,6 +163,9 @@ def qemu(pytestconfig, arch, images_dir):
     child.logfile_read = clock
     child.ssh_port = ssh_port
     child.gdb_port = gdb_port
+    child.fwcfg = {"token": fwcfg_token,
+                   "blob_size": fwcfg_blob.stat().st_size,
+                   "blob_sha256": hashlib.sha256(fwcfg_blob.read_bytes()).hexdigest()}
     child.boot_output = ""
     try:
         child.expect("login:", timeout=BOOT_TIMEOUT)
