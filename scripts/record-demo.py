@@ -33,7 +33,7 @@ GUEST_COMMANDS = [
     "cat /etc/rvci-release",
     "uname -a",
     "grep -m1 isa /proc/cpuinfo",
-    "modprobe rvci_chardev && dmesg | tail -1",
+    "modprobe rvci_chardev",  # the kernel prints its pr_info() to the console
     'echo "hello from $(uname -m)" > /dev/rvci && rvcictl stats',
     "dd if=/dev/rvci bs=64 count=1 2>/dev/null",
     "pcap-analyzer /usr/share/pcap-analyzer/sample.pcap | head -12",
@@ -67,6 +67,10 @@ class Cast:
     def pause(self, seconds: float) -> None:
         self._tick()
         self.t += seconds
+
+    def clear(self) -> None:
+        self._tick()
+        self.events.append([round(self.t, 3), "o", "\x1b[2J\x1b[H"])
 
     def type_host(self, text: str) -> None:
         """Fake a host shell prompt and typing (no real host shell is recorded)."""
@@ -120,7 +124,8 @@ def boot_and_explore(cast: Cast, arch: str, images: Path) -> None:
 
 
 def run_tests(cast: Cast, arch: str, images: Path) -> int:
-    cast.pause(1.0)
+    cast.pause(1.5)
+    cast.clear()
     cast.type_host(f"make test RVCI_ARCH={arch}   # demo: boot and kernel module tests only")
     with tempfile.TemporaryDirectory() as logs:
         child = pexpect.spawn(sys.executable,
