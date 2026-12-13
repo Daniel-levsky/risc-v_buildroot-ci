@@ -1,20 +1,69 @@
 # risc-v_buildroot-ci
 
 [![CI](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/ci.yml)
+[![Jenkins pipeline](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/jenkins.yml/badge.svg)](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/jenkins.yml)
+[![Grafana dashboard](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/grafana.yml/badge.svg)](https://github.com/Daniel-levsky/risc-v_buildroot-ci/actions/workflows/grafana.yml)
+![Buildroot 2026.02.3 LTS](https://img.shields.io/badge/Buildroot-2026.02.3_LTS-blue)
+![Linux 6.18](https://img.shields.io/badge/Linux-6.18-blue)
+![arch: riscv64 | aarch64](https://img.shields.io/badge/arch-riscv64_%7C_aarch64-green)
 
 Сборка Embedded Linux под **RISC-V 64** (и **AArch64** в той же matrix-сборке) через **Buildroot**,
-запуск в **QEMU** и автоматическая проверка загрузки на **PyTest + pexpect**. Каждый push собирается и тестируется в **GitHub Actions**
-внутри одного и того же **Docker**-образа, что и локально.
+запуск в **QEMU** и автоматическая проверка на **PyTest + pexpect**. Каждый push собирается и тестируется в **GitHub Actions**
+внутри одного и того же **Docker**-образа, что и локально; тот же процесс описан для **Jenkins**.
 
-```
- git push ─► GitHub Actions
-              ├─ unit:  make unit ─► unit-тесты своего C++ кода (ASan/UBSan)
-              ├─ build: [riscv64, aarch64] Docker-образ ─► make build ─► Image, rootfs.ext2 (+ OpenSBI, U-Boot)
-              │         (кэш dl/ и ccache по архитектурам)
-              └─ test:  [riscv64, aarch64] make test ─► QEMU virt ─► pytest ─► junit.xml, boot.log
+![Демо: загрузка riscv64 в QEMU (OpenSBI → U-Boot → Linux), свой модуль ядра, pcap-analyzer и прогон тестов](docs/demo.gif)
+
+<sub>Запись настоящая: образы последнего зелёного прогона `main`, записывает workflow
+[`demo.yml`](.github/workflows/demo.yml) (см. [Демо-запись](#демо-запись)). Паузы эмуляции сокращены, вывод не менялся.</sub>
+
+**Что здесь есть**
+
+- Цепочка загрузки как на реальной плате: **OpenSBI** (M-mode) → **U-Boot** (S-mode) → **Linux 6.18** → BusyBox init.
+- Свой **модуль ядра** `rvci_chardev` (символьное устройство, `kfifo`, `poll`, `ioctl`) с тестами в QEMU,
+  отладкой через **GDB** (gdbstub QEMU) и тестом **паники ядра** с автоматической перезагрузкой.
+- Своё приложение на **C++17** (`pcap-analyzer`), кросс-компилируется пакетом Buildroot и проверяется на целевой системе.
+- Больше 110 тестов: загрузка, сеть, **LTP**, **SSH**, модуль ядра, GDB, паника, выключение.
+- **CI**: matrix riscv64/aarch64, кэш `dl/` и **ccache**, артефакты, сводка тестов, **метрики** сборки и загрузки
+  со сравнением с `main` и историей в **Grafana**.
+
+## Архитектура
+
+```mermaid
+flowchart TB
+    push(["git push / PR"]) --> gha["GitHub Actions · ci.yml"]
+    push -.-> jen["Jenkins · Jenkinsfile"]
+    gha --> mk
+    jen --> mk
+    subgraph docker["Docker: Ubuntu 24.04, один образ локально и в CI"]
+        direction LR
+        mk["Makefile<br/>build · test · unit · metrics"] --> br["Buildroot 2026.02 LTS<br/>+ BR2_EXTERNAL"]
+        src["drivers/rvci-chardev<br/>apps/pcap-analyzer"] --> br
+        cache[("кэш dl/ и ccache")] <--> br
+        br --> img[("OpenSBI · U-Boot<br/>Image · rootfs.ext2")]
+        img --> qemu["QEMU -M virt<br/>riscv64 / aarch64"]
+        py["pytest + pexpect"] -- "консоль · SSH · gdbstub" --> qemu
+    end
+    py --> rep[("junit.xml · boot.log · метрики")]
+    rep --> sum["Сводка в PR, сравнение с main"]
+    rep --> graf["PostgreSQL + Grafana: история"]
 ```
 
-## Быстрый старт (3 команды)
+Вся логика сборки и тестов живёт в `Makefile` и Docker-образе, а CI-системы только вызывают
+`make`. Поэтому локальный запуск, GitHub Actions и Jenkins дают один и тот же результат.
+
+Что получается внутри образа (riscv64):
+
+```mermaid
+flowchart LR
+    q["QEMU virt"] --> sbi["OpenSBI fw_jump<br/>M-mode, SBI"]
+    sbi --> ub["U-Boot<br/>S-mode, booti /boot/Image"]
+    ub --> k["Linux 6.18-rvci<br/>linux.fragment"]
+    k --> init["BusyBox init<br/>getty, dropbear"]
+    k --- mod["rvci_chardev.ko<br/>/dev/rvci"]
+    init --- apps["pcap-analyzer · rvcictl<br/>tcpdump · LTP"]
+```
+
+## Быстрый старт
 
 Нужны Linux (или WSL2), Docker, git и ~15 ГБ свободного места.
 
@@ -24,10 +73,14 @@ make docker-image && make docker-build   # первая сборка ~30–60 м
 make docker-test                         # загрузка в QEMU и тесты, отчёт в reports/riscv64/
 ```
 
-Другая архитектура: `make docker-build docker-test RVCI_ARCH=aarch64` (образы в `output/aarch64/images`).
-
-Интерактивно загрузиться в систему: `make docker-shell`, затем `make run`
-(логин `root` без пароля, выход из QEMU: `Ctrl-A`, затем `X`).
+| Задача | Команда |
+|---|---|
+| Другая архитектура | `make docker-build docker-test RVCI_ARCH=aarch64` (образы в `output/aarch64/images`) |
+| Загрузиться в систему руками | `make docker-shell`, затем `make run` (логин `root` без пароля, выход: `Ctrl-A`, затем `X`) |
+| Только unit-тесты C++ (ASan/UBSan) | `make docker-unit` |
+| Свои тесты по имени | `make docker-shell`, затем `python3 -m pytest tests -k module -v` |
+| Записать демо | `make docker-demo` → `docs/demo.cast`, затем `agg docs/demo.cast docs/demo.gif` |
+| Все цели | `make help` |
 
 ## Что внутри
 
@@ -54,6 +107,7 @@ make docker-test                         # загрузка в QEMU и тест�
 | `jenkins/` | Локальный Jenkins в Docker: плагины и настройка через Configuration as Code |
 | `.github/workflows/jenkins.yml` | Проверка, что Jenkins-конфигурация реально работает: поднимает Jenkins и прогоняет пайплайн |
 | `.github/workflows/grafana.yml` | Проверка дашборда: поднимает Grafana, грузит реальные метрики CI и выполняет запрос каждой панели |
+| `scripts/record-demo.py`, `.github/workflows/demo.yml` | Запись демо для README: настоящая загрузка, команды и тесты в asciicast, затем GIF |
 
 ### Отличия от стандартного `qemu_riscv64_virt_defconfig`
 
@@ -330,6 +384,25 @@ make jenkins-down
 - Кэши `dl/` и ccache лежат в именованном томе `rvci-cache` и переживают перезапуски.
 - Workflow `jenkins.yml` поднимает этот Jenkins в GitHub Actions и запускает пайплайн через REST API
   (`scripts/jenkins-run-job.sh`): так проверяется, что Jenkins-часть рабочая, а не просто лежит в репозитории.
+
+## Демо-запись
+
+GIF в начале README не снят с экрана руками, а записывается так же, как идут тесты.
+`scripts/record-demo.py` запускает QEMU через pexpect, ждёт `login:`, печатает команды в
+последовательную консоль посимвольно и пишет всё, что выводит гость, в файл
+[asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) (`docs/demo.cast`). Затем
+так же запускает `pytest` на тестах загрузки и модуля ядра. [agg](https://github.com/asciinema/agg)
+превращает запись в `docs/demo.gif`.
+
+- Паузы дольше 0,8 с (эмуляция TCG, ожидание загрузки) в записи сокращаются, сам вывод не меняется.
+  Вводится только строка хоста `$ make run`, всё остальное — реальный вывод системы.
+- Workflow `demo.yml` (запуск вручную: Actions → Demo GIF → Run workflow, или при изменении
+  рекордера в ветке) берёт образы последнего зелёного прогона `main`, записывает демо в том же
+  Docker-образе и коммитит GIF в ветку, на которой запущен. В `main` он ничего не пушит.
+- `.cast` лежит рядом с GIF: его можно проиграть в терминале (`asciinema play docs/demo.cast`),
+  текст в нём выделяется и копируется.
+
+Локально: `make docker-demo` (нужны собранные образы), затем `agg docs/demo.cast docs/demo.gif`.
 
 ## Изменить конфигурацию
 

@@ -20,8 +20,8 @@ REPORTS     := $(CURDIR)/reports
 
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 
-.PHONY: help config build menuconfig savedefconfig test unit run metrics \
-        docker-image docker-build docker-test docker-unit docker-shell docker-metrics ci clean distclean \
+.PHONY: help config build menuconfig savedefconfig test unit run metrics demo \
+        docker-image docker-build docker-test docker-unit docker-shell docker-metrics docker-demo ci clean distclean \
         jenkins-up jenkins-down jenkins-logs grafana-up grafana-load grafana-down
 
 help:
@@ -31,6 +31,7 @@ help:
 	@echo "make unit           - host unit tests of apps/pcap-analyzer (ASan/UBSan)"
 	@echo "make metrics        - build time and size per package -> reports/<arch>/build-metrics.json"
 	@echo "make run            - boot images interactively (exit: Ctrl-A X)"
+	@echo "make demo           - record boot + commands + tests to docs/demo.cast (agg -> GIF)"
 	@echo "make menuconfig     - Buildroot menuconfig; then 'make savedefconfig'"
 	@echo "make docker-image   - build the builder Docker image"
 	@echo "make docker-build   - make build inside Docker"
@@ -77,6 +78,11 @@ unit:
 run:
 	scripts/run-qemu.sh $(RVCI_ARCH) $(IMAGES)
 
+# Terminal recording for the README: real boot, a few commands, a short test run.
+# docs/demo.cast is asciicast v2; `agg docs/demo.cast docs/demo.gif` renders it.
+demo:
+	python3 scripts/record-demo.py --arch $(RVCI_ARCH) --images-dir $(IMAGES)
+
 # Buildroot's own instrumentation: graph-build reads build/build-time.log,
 # graph-size writes per-package installed sizes. PNG charts land in $(O)/graphs.
 metrics:
@@ -108,6 +114,9 @@ docker-unit:
 
 docker-metrics:
 	$(DOCKER_RUN) make metrics RVCI_ARCH=$(RVCI_ARCH)
+
+docker-demo:
+	$(DOCKER_RUN) make demo RVCI_ARCH=$(RVCI_ARCH)
 
 docker-shell:
 	$(DOCKER_RUN) bash

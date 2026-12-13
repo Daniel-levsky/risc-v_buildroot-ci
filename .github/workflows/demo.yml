@@ -1,0 +1,86 @@
+name: Demo GIF
+
+# Records docs/demo.gif for the README from the real images of the last green
+# CI run on main: boot in QEMU, a few commands, a short test run.
+# Runs by hand (Actions -> Demo GIF -> Run workflow) or when the recorder changes
+# on a branch. The GIF is committed back to that branch; main is never pushed to.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - scripts/record-demo.py
+      - .github/workflows/demo.yml
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOCKER_IMG: rvci-builder:ci
+  DOCKER_TTY: ""
+  RVCI_ARCH: riscv64
+  AGG_VERSION: v1.5.0
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build builder image (from cache)
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          tags: ${{ env.DOCKER_IMG }}
+          load: true
+          cache-from: type=gha,scope=builder
+
+      - name: Images from the last green main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "Images from run https://github.com/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name "images-$RVCI_ARCH" --dir "output/$RVCI_ARCH/images"
+
+      - name: Record (in Docker)
+        run: make docker-demo
+
+      - name: Render GIF
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$AGG_VERSION" --repo asciinema/agg \
+            --pattern agg-x86_64-unknown-linux-gnu --output "$RUNNER_TEMP/agg" --clobber
+          chmod +x "$RUNNER_TEMP/agg"
+          "$RUNNER_TEMP/agg" --theme monokai --font-size 14 --speed 1.5 --last-frame-duration 5 \
+            docs/demo.cast docs/demo.gif
+          ls -lh docs/demo.gif
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo
+          path: docs/demo.*
+
+      - name: Commit to the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          git config user.name "${{ github.actor }}"
+          git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+          git add docs/demo.gif docs/demo.cast
+          if git diff --cached --quiet; then
+            echo "demo unchanged"
+          else
+            git commit -m "README: демо-запись загрузки в QEMU и тестов"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
